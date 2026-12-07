@@ -31,7 +31,8 @@
     dialog.hidden = false;
     openButton.setAttribute('aria-expanded', 'true');
     input.value = '';
-    render([], []);
+    /* ── FIX: show all page links immediately on open instead of blank state ── */
+    render([], pageLinks);
     input.focus();
     document.body.classList.add('admin-search-open');
   }
@@ -97,9 +98,10 @@
     if (quickPages && quickPages.length) {
       var heading = document.createElement('div');
       heading.className = 'admin-search-group-title';
-      heading.textContent = 'Quick links';
+      /* ── FIX: label changes based on whether user has typed anything ── */
+      heading.textContent = input.value.trim() ? 'Quick links' : 'All pages';
       results.appendChild(heading);
-      quickPages.slice(0, 6).forEach(function (item) {
+      quickPages.slice(0, 10).forEach(function (item) {
         results.appendChild(makeResult(item));
         count++;
       });
@@ -108,7 +110,10 @@
     if (!count) {
       var hint = document.createElement('p');
       hint.className = 'admin-search-hint';
-      hint.textContent = input.value.trim() ? 'No matching results found.' : 'Start typing to search this admin panel.';
+      /* ── FIX: better empty-state message ── */
+      hint.textContent = input.value.trim()
+        ? 'No results for "' + input.value.trim() + '".'
+        : 'No pages found.';
       results.appendChild(hint);
     }
   }
@@ -132,15 +137,19 @@
 
   function search(query) {
     var trimmed = query.trim();
-    var pages = trimmed ? matchingPages(trimmed) : [];
+    var pages = trimmed ? matchingPages(trimmed) : pageLinks;
+
     if (request) { request.abort(); request = null; }
     var thisSearch = ++sequence;
+
+    /* ── FIX: short queries still show filtered page links immediately ── */
     if (trimmed.length < 2) {
       render([], pages);
       return;
     }
 
     render([{ title: 'Pages', items: pages }], []);
+
     var controller = window.AbortController ? new AbortController() : null;
     request = controller;
     fetch('admin-search.php?q=' + encodeURIComponent(trimmed), {

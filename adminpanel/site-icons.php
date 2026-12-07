@@ -8,6 +8,34 @@
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
+// Check that the helper files of this page are in the adminpanel folder (a missing one used to give a blank "HTTP 500").
+$siMissing = array_values(array_filter(['icon-tools.php', 'site-icons-overview.php', 'site-icons-tools.php'], function ($f) {
+    return !is_file(__DIR__ . '/' . $f);
+}));
+if ($siMissing) {
+    http_response_code(500);
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Files missing</title></head>'
+        . '<body style="font-family:Arial,sans-serif;padding:40px;background:#f4f5f7">'
+        . '<h2>Some files are missing</h2><p>Copy these files into the <b>adminpanel</b> folder, next to site-icons.php:</p><ul>';
+    foreach ($siMissing as $f) {
+        echo '<li><code>' . htmlspecialchars($f, ENT_QUOTES, 'UTF-8') . '</code></li>';
+    }
+    echo '</ul></body></html>';
+    exit;
+}
+
+// On localhost only: show the PHP error on the page instead of a blank "HTTP 500".
+if (in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)) {
+    register_shutdown_function(function () {
+        $e = error_get_last();
+        if ($e && in_array($e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_RECOVERABLE_ERROR], true)) {
+            echo '<pre style="margin:20px;padding:16px;background:#fff3f3;color:#8a1b22;border:1px solid #e0a0a5;border-radius:8px;white-space:pre-wrap;font:13px/1.5 Consolas,monospace">'
+                . '<b>PHP error:</b> ' . htmlspecialchars((string)$e['message'], ENT_QUOTES, 'UTF-8') . "\n"
+                . htmlspecialchars((string)$e['file'], ENT_QUOTES, 'UTF-8') . ' on line ' . (int)$e['line'] . '</pre>';
+        }
+    });
+}
+
 require_once __DIR__ . '/admin-permissions.php';
 vs_admin_enforce_route();
 if (!isset($_SESSION['AdminSession']) && (!isset($_SESSION['role']) || strcasecmp((string)$_SESSION['role'], 'Admin') !== 0)) {
@@ -23,6 +51,7 @@ require_once __DIR__ . '/../category-presets.php';
 require_once __DIR__ . '/../category-icons.php';
 require_once __DIR__ . '/../ui-icons.php';
 require_once __DIR__ . '/../sidebar-icons-store.php';
+require_once __DIR__ . '/icon-tools.php';
 $csbFile = __DIR__ . '/../sidebar-custom-store.php';
 $csbReady = is_file($csbFile);
 if ($csbReady) {
@@ -42,6 +71,12 @@ if (!isset($pdo) || !($pdo instanceof PDO) || !vs_is_owner($pdo)) {
         . '<h2>Owner only</h2><p>Only the owner account can change the site icons.</p>'
         . '<p><a href="index.php">Back to the admin panel</a></p></body></html>';
     exit;
+}
+
+try {
+    vs_itools_apply_schedule();   // seasonal logos: switch on the first / last day of a season
+} catch (Throwable $scheduleError) {
+    error_log('site-icons: seasonal logo schedule failed: ' . $scheduleError->getMessage());
 }
 
 if (empty($_SESSION['site_icons_csrf'])) {
@@ -122,10 +157,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $act = (string)($_POST['action'] ?? '');
     $name = (string)($_POST['name'] ?? '');
     $scope = (string)($_POST['scope'] ?? '');
+    $qualityNotes = [];
+    // Auto-fix single-file uploads (square, PNG, sensible size) before the stores check them.
+    if (isset($_FILES['icon']) && is_array($_FILES['icon']) && !is_array($_FILES['icon']['name'] ?? null)) {
+        if ($act === 'logo') {
+            vs_itools_autofix($_FILES['icon'], 128, 2048, true);
+        } elseif ($act === 'si_icon') {
+            vs_itools_autofix($_FILES['icon'], 24, 1024, true);
+        } elseif ($act === 'ui_icon' || $act === 'cat_icon') {
+            vs_itools_autofix($_FILES['icon'], 0, 512, false);
+        }
+        if (in_array($act, ['logo', 'si_icon', 'ui_icon', 'cat_icon'], true)) {
+            $qTmp = (string)($_FILES['icon']['tmp_name'] ?? '');
+            if ($qTmp !== '' && (int)($_FILES['icon']['error'] ?? 1) === UPLOAD_ERR_OK && is_uploaded_file($qTmp)) {
+                $qualityNotes = vs_itools_quality($qTmp, $act !== 'si_icon' || !empty($_POST['keep']));
+            }
+        }
+    }
     try {
         switch ($act) {
             case 'logo':
                 vs_si_save_logo($_FILES['icon'] ?? [], $adminName);
+                vs_itools_logo_note((string)(vs_branding_state()['logo'] ?? ''), $adminName, 'Uploaded');
                 vs_si_flash('success', 'The app logo and icon were updated.');
                 break;
             case 'logo_reset':
@@ -133,6 +186,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $state['logo'] = VS_DEFAULT_LOGO_PATH;
                 $state['notification'] = ['message' => 'The site logo was reset by ' . $adminName . '.', 'created_at' => date(DATE_ATOM)];
                 vs_branding_save_state($state); // throws a RuntimeException by itself when it cannot save
+                vs_itools_logo_note((string)VS_DEFAULT_LOGO_PATH, $adminName, 'Reset to default');
                 vs_si_flash('success', 'The app logo was reset to the default.');
                 break;
             case 'cat_icon':
@@ -243,6 +297,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     vs_si_flash('success', 'Menu item deleted.');
                 }
                 break;
+            case 'season_add':
+                vs_si_flash('success', vs_itools_season_add((string)($_POST['label'] ?? ''), (string)($_POST['from'] ?? ''), (string)($_POST['to'] ?? ''), $_FILES['icon'] ?? []));
+                break;
+            case 'season_remove':
+                vs_si_flash('success', vs_itools_season_remove($name));
+                break;
+            case 'unused_clean':
+                $cleanLogo = '';
+                try {
+                    $cleanLogo = (string)(vs_branding_state()['logo'] ?? '');
+                } catch (Throwable $e2) {
+                    $cleanLogo = '';
+                }
+                $removed = vs_itools_delete_unused_logos($cleanLogo);
+                vs_si_flash('success', $removed > 0 ? 'Removed ' . $removed . ' unused logo file' . ($removed === 1 ? '' : 's') . '.' : 'There was nothing to remove.');
+                break;
+            case 'logo_restore':
+                $restorePath = vs_itools_logo_path_by_id($name);
+                if ($restorePath === '') {
+                    throw new RuntimeException('That logo version is no longer available.');
+                }
+                $state = vs_branding_state();
+                $state['logo'] = $restorePath;
+                $state['notification'] = ['message' => 'The site logo was restored by ' . $adminName . '.', 'created_at' => date(DATE_ATOM)];
+                vs_branding_save_state($state);
+                vs_itools_logo_note($restorePath, $adminName, 'Restored');
+                vs_si_flash('success', 'The earlier logo was restored.');
+                break;
+            case 'variant_save':
+                vs_si_flash('success', vs_itools_save_variant((string)($_POST['kind'] ?? ''), $_FILES['icon'] ?? []));
+                break;
+            case 'variant_remove':
+                vs_si_flash('success', vs_itools_remove_variant((string)($_POST['kind'] ?? '')));
+                break;
+            case 'bulk_icons':
+                vs_si_flash('success', vs_itools_bulk((string)($_POST['bulk_scope'] ?? ''), $_FILES['icons'] ?? [], !empty($_POST['keep'])));
+                break;
+            case 'itools_autofix':
+                $afOn = !empty($_POST['autofix']);
+                if (!vs_itools_update(function (array $st) use ($afOn): array { $st['autofix'] = $afOn; return $st; })) {
+                    throw new RuntimeException('Could not save the setting. Check folder permissions.');
+                }
+                vs_si_flash('success', $afOn ? 'Uploads are now fixed automatically.' : 'Auto-fix is turned off.');
+                break;
             default:
                 vs_si_flash('danger', 'Unknown action.');
         }
@@ -251,6 +349,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!($e instanceof RuntimeException)) {
             error_log('site-icons failed: ' . $e->getMessage());
         }
+    }
+    if ($qualityNotes && ($_SESSION['site_icons_flash']['type'] ?? '') === 'success') {
+        $_SESSION['site_icons_flash']['text'] .= ' Heads-up: ' . implode('; ', $qualityNotes) . '.';
+    }
+    if (($_SESSION['site_icons_flash']['type'] ?? '') === 'success' && !in_array($act, ['acsb_reorder_items', 'acsb_reorder_sections'], true)) {
+        if ($act === 'variant_save' || $act === 'variant_remove') {
+            $logTarget = (string)($_POST['kind'] ?? '');
+        } elseif ($act === 'bulk_icons') {
+            $logTarget = (string)($_POST['bulk_scope'] ?? '');
+        } else {
+            $logTarget = trim($scope . ' ' . $name);
+        }
+        vs_itools_log($adminName, $act, $logTarget);
     }
     header('Location: site-icons.php');
     exit;
@@ -274,6 +385,33 @@ $acsb = ($acsbReady && function_exists('vs_acsb_load')) ? vs_acsb_load() : ['sec
 $acsbChoices = ($acsbReady && function_exists('vs_acsb_section_choices')) ? vs_acsb_section_choices($acsb) : [];
 $acsbPlaces = ($acsbReady && function_exists('vs_acsb_places')) ? vs_acsb_places() : [];
 $bust = time();
+try {
+    vs_itools_seed_logo((string)(vs_branding_state()['logo'] ?? ''));
+} catch (Throwable $seedError) {
+    error_log('site-icons: logo history could not be started: ' . $seedError->getMessage());
+}
+if (($_GET['download'] ?? '') === 'backup') {
+    try {
+        $backupLogo = (string)(vs_branding_state()['logo'] ?? '');
+    } catch (Throwable $e) {
+        $backupLogo = '';
+    }
+    [$zipPath, $zipError] = vs_itools_backup([
+        'logo' => $backupLogo, 'si' => $siMap, 'ui' => $uiMap, 'cats' => $categories,
+        'csb' => $csb['items'] ?? [], 'acsb' => $acsb['items'] ?? [],
+    ]);
+    if ($zipPath === null) {
+        vs_si_flash('danger', (string)$zipError);
+        header('Location: site-icons.php');
+        exit;
+    }
+    header('Content-Type: application/zip');
+    header('Content-Disposition: attachment; filename="vibestream-icons-' . date('Y-m-d') . '.zip"');
+    header('Content-Length: ' . (int)filesize($zipPath));
+    readfile($zipPath);
+    @unlink($zipPath);
+    exit;
+}
 
 /** Preview of a sidebar icon (custom PNG or the built-in Bootstrap icon). */
 function vs_si_preview(array $siMap, string $scope, string $key, string $defaultClass): string
@@ -329,6 +467,17 @@ function vs_si_button_form(string $csrf, string $action, string $name, string $t
     <?php
 }
 
+/** Search box + custom / built-in filter above an icon grid (works with the script at the bottom of the page). */
+function vs_si_filter_bar(): void
+{
+    ?>
+    <div class="si-filter">
+      <input type="search" class="form-control form-control-sm" placeholder="Search icons..." aria-label="Search icons" autocomplete="off">
+      <select class="form-select form-select-sm" aria-label="Filter icons"><option value="">All icons</option><option value="custom">Custom only</option><option value="builtin">Built-in only</option></select>
+    </div>
+    <?php
+}
+
 /** One full section listing every icon of a sidebar scope ('admin' or 'site'). */
 function vs_si_scope_section(string $csrf, array $siMap, array $siItems, string $scope, string $id, string $title, string $help, string $iconClass): void
 {
@@ -337,6 +486,7 @@ function vs_si_scope_section(string $csrf, array $siMap, array $siItems, string 
     <section class="panel" aria-label="<?php echo vs_e($title); ?>" id="<?php echo vs_e($id); ?>">
       <h2 class="vn-card-title"><span class="vn-ico"><i class="bi <?php echo vs_e($iconClass); ?>" aria-hidden="true"></i></span><?php echo vs_e($title); ?> <span class="si-count-pill"><?php echo count($items); ?></span></h2>
       <p class="vn-sub mb-3"><?php echo vs_e($help); ?> Square PNG, 24 to 1024 px, under 1 MB.</p>
+      <?php vs_si_filter_bar(); ?>
       <div class="si-tiles" data-si-limit="6">
         <?php foreach ($items as $key => [$label, $defClass]):
             $entry = $siMap[$scope][$key] ?? null;
@@ -442,6 +592,13 @@ $groupHelp = [
         .si-row-main b{font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         .si-row-main small{font-size:.74rem;opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+        /* Search / filter above icon grids */
+        .si-filter{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+        .si-filter input{flex:1 1 200px;max-width:320px}
+        .si-filter select{width:auto;min-width:140px}
+        .si-tile[hidden],.vn-icontile[hidden],.si-row[hidden]{display:none!important}
+        .si-empty{margin:10px 0 0;font-size:.86rem}
+
         /* Tabs */
         .si-tabbar{display:none;gap:6px;padding:8px;margin:16px 0 0;border:1px solid var(--si-ring);border-radius:14px;background:rgba(255,35,45,.04);overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
         .si-js .si-tabbar{display:flex}
@@ -487,6 +644,7 @@ $groupHelp = [
             <button type="button" class="si-tab si-on" role="tab" data-pane="overview" aria-selected="true"><i class="bi bi-globe2" aria-hidden="true"></i> Overview</button>
             <button type="button" class="si-tab" role="tab" data-pane="website" aria-selected="false"><i class="bi bi-window-sidebar" aria-hidden="true"></i> Website</button>
             <button type="button" class="si-tab" role="tab" data-pane="admin" aria-selected="false"><i class="bi bi-shield-check" aria-hidden="true"></i> Admin Panel</button>
+            <button type="button" class="si-tab" role="tab" data-pane="tools" aria-selected="false"><i class="bi bi-tools" aria-hidden="true"></i> Tools</button>
           </div>
 
           <div class="vn-layout">
@@ -671,6 +829,7 @@ $groupHelp = [
                 <?php if (!$categories): ?>
                   <p class="text-muted mb-0">No categories yet. Add them on the <a href="categories.php">Categories</a> page first.</p>
                 <?php else: ?>
+                  <?php vs_si_filter_bar(); ?>
                   <div class="vn-icontiles" data-si-limit="6">
                     <?php foreach ($categories as $cat): $cname = (string)$cat; $has = vs_cat_icon_url($cname) !== null; ?>
                       <div class="vn-icontile">
@@ -699,6 +858,7 @@ $groupHelp = [
                     <?php echo vs_e($groupHelp[$group] ?? 'The small icons inside buttons (profile page and others).'); ?>
                     Square images (PNG, WEBP, JPG, GIF or SVG) under 512 KB look best.
                   </p>
+                  <?php vs_si_filter_bar(); ?>
                   <div class="vn-icontiles" data-si-limit="6">
                     <?php foreach ($names as $iname => $ilabel): $custom = $uiMap[$iname] ?? null; ?>
                       <div class="vn-icontile">
@@ -721,6 +881,9 @@ $groupHelp = [
                 </section>
               <?php endforeach; ?>
               </div>
+
+              <!-- ================= TOOLS ================= -->
+              <?php include __DIR__ . '/site-icons-tools.php'; ?>
             </div>
           </div>
         </div>
@@ -735,35 +898,68 @@ $groupHelp = [
   </div>
 
   <script>
-    /* Show more / Show less for long icon grids (everything is visible if JS is off) */
+    /* Icon grids: Show more / less, search and the custom / built-in filter (everything is visible if JS is off) */
     (function () {
       document.querySelectorAll('[data-si-limit]').forEach(function (grid) {
         var limit = parseInt(grid.getAttribute('data-si-limit'), 10) || 12;
         var items = Array.prototype.slice.call(grid.children);
-        if (items.length <= limit) { return; }
-        var open = false;
-        var wrap = document.createElement('div');
-        wrap.className = 'si-more-wrap';
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'si-more';
-        wrap.appendChild(btn);
-        grid.parentNode.insertBefore(wrap, grid.nextSibling);
-        function apply() {
-          items.forEach(function (el, i) { el.hidden = !open && i >= limit; });
-          btn.textContent = '';
-          var ic = document.createElement('i');
-          ic.className = 'bi ' + (open ? 'bi-chevron-up' : 'bi-chevron-down');
-          var tx = document.createElement('span');
-          tx.textContent = open ? 'Show less' : 'Show more';
-          var ct = document.createElement('span');
-          ct.className = 'si-count';
-          ct.textContent = open ? '' : '(' + (items.length - limit) + ' more)';
-          btn.appendChild(ic); btn.appendChild(tx); btn.appendChild(ct);
-          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        var section = grid.closest('section');
+        var bar = section ? section.querySelector('.si-filter') : null;
+        var q = bar ? bar.querySelector('input') : null;
+        var mode = bar ? bar.querySelector('select') : null;
+        var open = false, wrap = null, btn = null, empty = null;
+        function isCustom(el) {
+          var m = el.querySelector('.si-meta,.vn-t-meta');
+          return !!(m && /custom/i.test(m.textContent));
         }
-        btn.addEventListener('click', function () { open = !open; apply(); });
-        apply();
+        function render() {
+          var term = q ? q.value.trim().toLowerCase() : '';
+          var md = mode ? mode.value : '';
+          var filtering = term !== '' || md !== '';
+          var matched = 0;
+          items.forEach(function (el, i) {
+            var ok = true;
+            if (term && (el.textContent || '').toLowerCase().indexOf(term) === -1) { ok = false; }
+            if (ok && md === 'custom' && !isCustom(el)) { ok = false; }
+            if (ok && md === 'builtin' && isCustom(el)) { ok = false; }
+            if (ok) { matched++; }
+            el.hidden = !ok || (!filtering && !open && i >= limit);
+          });
+          if (empty) { empty.hidden = !(filtering && matched === 0); }
+          if (btn) {
+            wrap.hidden = filtering;
+            btn.textContent = '';
+            var ic = document.createElement('i');
+            ic.className = 'bi ' + (open ? 'bi-chevron-up' : 'bi-chevron-down');
+            var tx = document.createElement('span');
+            tx.textContent = open ? 'Show less' : 'Show more';
+            var ct = document.createElement('span');
+            ct.className = 'si-count';
+            ct.textContent = open ? '' : '(' + (items.length - limit) + ' more)';
+            btn.appendChild(ic); btn.appendChild(tx); btn.appendChild(ct);
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+          }
+        }
+        if (items.length > limit) {
+          wrap = document.createElement('div');
+          wrap.className = 'si-more-wrap';
+          btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'si-more';
+          wrap.appendChild(btn);
+          grid.parentNode.insertBefore(wrap, grid.nextSibling);
+          btn.addEventListener('click', function () { open = !open; render(); });
+        }
+        if (bar && q && mode) {
+          empty = document.createElement('p');
+          empty.className = 'si-empty text-muted';
+          empty.textContent = 'No icons match.';
+          empty.hidden = true;
+          grid.parentNode.insertBefore(empty, grid.nextSibling);
+          q.addEventListener('input', render);
+          mode.addEventListener('change', render);
+        }
+        render();
       });
     })();
   </script>

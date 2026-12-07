@@ -1087,7 +1087,7 @@ try {
           </button>
 
           <form class="d-none d-md-flex ms-3 flex-grow-1" role="search" action="../index.php" method="get">
-            <input class="form-control search-input" type="search" name="q" placeholder="Search videos" aria-label="Search videos" autocomplete="off" data-vs-suggest-input="videos">
+            <input class="form-control search-input" type="search" name="q" id="vsAdminSearch" placeholder="Search users, videos, shorts" aria-label="Search users, videos and shorts" autocomplete="off">
           </form>
 
           <div class="navbar-actions ms-auto">
@@ -1375,4 +1375,5 @@ if (function_exists('vs_syscheck_banner')) {
 }
 require_once __DIR__ . '/../announcement-banner.php';
 vs_announcement_banner(isset($pdo) && $pdo instanceof PDO ? $pdo : null, '../');
+require __DIR__ . '/admin-extras.php';
 ?>

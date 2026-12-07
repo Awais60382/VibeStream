@@ -1,141 +1,130 @@
 <?php
-// admin-extras.php  (place in /VibeStream/adminpanel/)
-// Small shared helpers: JSON store in adminpanel/data/, audit log, time-off requests, task due dates.
-
-if (!function_exists('vs_x_read')) {
-    function vs_x_path(string $name): string { return __DIR__ . '/data/' . $name; }
-
-    function vs_x_read(string $name): array {
-        $f = vs_x_path($name);
-        if (!is_file($f)) return [];
-        $d = json_decode((string)@file_get_contents($f), true);
-        return is_array($d) ? $d : [];
-    }
-
-    function vs_x_update(string $name, callable $change): bool {
-        $dir = __DIR__ . '/data';
-        if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) return false;
-        $deny = $dir . '/.htaccess';
-        if (!is_file($deny)) @file_put_contents($deny, "Require all denied\n", LOCK_EX);
-        $h = @fopen(vs_x_path($name), 'c+');
-        if ($h === false) return false;
-        try {
-            if (!flock($h, LOCK_EX)) return false;
-            rewind($h);
-            $raw = stream_get_contents($h);
-            $st = ($raw === false || trim($raw) === '') ? [] : json_decode($raw, true);
-            if (!is_array($st)) return false;             // never overwrite a file we cannot read
-            $new = $change($st);
-            if (!is_array($new)) return false;
-            $json = json_encode($new, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            if ($json === false || !ftruncate($h, 0) || !rewind($h)) return false;
-            return fwrite($h, $json . PHP_EOL) !== false && fflush($h);
-        } finally {
-            flock($h, LOCK_UN);
-            fclose($h);
+/* Included at the end of header.php: live search dropdown + counts next to sidebar links. */
+$vsxBadges = [];
+if (isset($pdo) && $pdo instanceof PDO) {
+    try {
+        if (vs_cols($pdo, 'users')) {
+            $vsxBadges['Users.php'] = [(int)$pdo->query('SELECT COUNT(*) FROM ' . vs_q('users'))->fetchColumn(), 'accounts'];
         }
+        $vsxStats = vs_uploader_stats($pdo);
+        $vsxBadges['videos.php'] = [(int)$vsxStats['totals']['videos'], 'videos'];
+        $vsxBadges['shorts.php'] = [(int)$vsxStats['totals']['shorts'], 'shorts'];
+        // Reports: only counted when the table has a status column, so closed ones are left out
+        foreach (['reports', 'reported', 'reported_content', 'content_reports', 'video_reports'] as $vsxTable) {
+            $vsxCols = vs_cols($pdo, $vsxTable);
+            if (!$vsxCols) { continue; }
+            $vsxStatus = vs_pick($vsxCols, ['status', 'report_status', 'state']);
+            if ($vsxStatus) {
+                $vsxBadges['reported.php'] = [(int)$pdo->query('SELECT COUNT(*) FROM ' . vs_q($vsxTable)
+                    . ' WHERE LOWER(' . vs_q($vsxStatus) . ") IN ('pending','open','new')")->fetchColumn(), 'open reports'];
+            }
+            break;
+        }
+    } catch (Throwable $e) {
+        error_log('Sidebar counts: ' . $e->getMessage());
     }
 }
+?>
+<style>
+  .vsx-count{margin-left:auto;min-width:22px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:700;text-align:center;background:rgba(255,42,50,.14);color:inherit}
+  .vsx-count.is-alert{background:#dc2626;color:#fff}
+  .vsx-search{position:relative}
+  .vsx-drop{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:1080;max-height:70vh;overflow-y:auto;padding:6px;border-radius:14px;border:1px solid rgba(255,42,50,.35);background:#fff;color:#1f1717;box-shadow:0 14px 34px rgba(0,0,0,.22)}
+  html[data-theme="dark"] .vsx-drop{background:#16161a;color:#f5f5f7}
+  .vsx-drop[hidden]{display:none}
+  .vsx-group{padding:8px 10px 3px;font-size:11px;font-weight:700;text-transform:uppercase;opacity:.6}
+  .vsx-item{display:block;padding:7px 10px;border-radius:9px;color:inherit;text-decoration:none}
+  .vsx-item:hover,.vsx-item.is-active{background:rgba(255,42,50,.12);color:inherit}
+  .vsx-item small{display:block;opacity:.65}
+  .vsx-empty{padding:10px;opacity:.7;font-size:14px}
+</style>
+<script>
+(function () {
+  /* ---------- Sidebar counts ---------- */
+  var badges = <?php echo json_encode($vsxBadges, JSON_HEX_TAG | JSON_HEX_AMP | JSON_FORCE_OBJECT); ?>;
+  Object.keys(badges).forEach(function (page) {
+    var link = document.querySelector('.sidebar-nav a.nav-link[href="' + page + '"]');
+    if (!link || link.querySelector('.badge, .vsx-count')) { return; }
+    var n = badges[page][0];
+    if (page === 'reported.php' && !n) { return; }
+    var b = document.createElement('span');
+    b.className = 'vsx-count' + (page === 'reported.php' ? ' is-alert' : '');
+    b.textContent = n > 999 ? '999+' : n;
+    b.title = n + ' ' + badges[page][1];
+    link.appendChild(b);
+  });
 
-// ---------------------------------------------------------------- audit log
-if (!function_exists('vs_audit_log')) {
-    function vs_audit_log(string $actor, string $action, string $target = '', string $detail = ''): void {
-        try {
-            vs_x_update('audit-log.json', function (array $list) use ($actor, $action, $target, $detail): array {
-                $list[] = [
-                    'at'     => date('Y-m-d H:i:s'),
-                    'actor'  => mb_substr($actor, 0, 100),
-                    'action' => mb_substr($action, 0, 100),
-                    'target' => mb_substr($target, 0, 100),
-                    'detail' => mb_substr($detail, 0, 300),
-                    'ip'     => (string)($_SERVER['REMOTE_ADDR'] ?? ''),
-                ];
-                return array_slice(array_values($list), -2000);
-            });
-        } catch (Throwable $e) {
-            error_log('audit log failed: ' . $e->getMessage());
-        }
-    }
-    function vs_audit_read(): array { return array_values(vs_x_read('audit-log.json')); }
-}
+  /* ---------- Search dropdown ---------- */
+  var input = document.getElementById('vsAdminSearch');
+  if (!input) { return; }
+  var form = input.form;
+  form.classList.add('vsx-search');
+  var drop = document.createElement('div');
+  drop.className = 'vsx-drop';
+  drop.hidden = true;
+  form.appendChild(drop);
+  var timer = null, latest = 0, active = -1;
 
-// ---------------------------------------------------------------- time off
-if (!function_exists('vs_timeoff_request')) {
-    // Returns [ok, message].
-    function vs_timeoff_request(string $admin, string $from, string $to, string $reason): array {
-        $admin = trim($admin);
-        $from = trim($from);
-        $to = trim($to);
-        $re = '/^\d{4}-\d{2}-\d{2}$/';
-        if ($admin === '' || !preg_match($re, $from) || !preg_match($re, $to)) return [false, 'Pick a valid start and end date.'];
-        if ($from < date('Y-m-d')) return [false, 'The start date cannot be in the past.'];
-        if ($to < $from) return [false, 'The end date must be on or after the start date.'];
-        if ((strtotime($to) - strtotime($from)) / 86400 + 1 > 31) return [false, 'A single request can cover at most 31 days.'];
-        $key = mb_strtolower($admin);
-        $pending = 0;
-        foreach (vs_x_read('time-off.json') as $r) {
-            if (is_array($r) && ($r['status'] ?? '') === 'pending' && mb_strtolower((string)($r['admin'] ?? '')) === $key) $pending++;
-        }
-        if ($pending >= 5) return [false, 'You already have 5 requests waiting. Please wait for a decision.'];
-        $id = bin2hex(random_bytes(8));
-        $reason = trim(mb_substr($reason, 0, 140));
-        $ok = vs_x_update('time-off.json', function (array $all) use ($id, $admin, $from, $to, $reason): array {
-            $all[$id] = ['id' => $id, 'admin' => mb_substr($admin, 0, 100), 'from' => $from, 'to' => $to, 'reason' => $reason,
-                         'status' => 'pending', 'requested_at' => date('Y-m-d H:i:s'), 'decided_by' => '', 'decided_at' => ''];
-            return $all;
-        });
-        return $ok ? [true, ''] : [false, 'Could not save your request.'];
+  function note(text) {
+    drop.textContent = '';
+    var p = document.createElement('div');
+    p.className = 'vsx-empty';
+    p.textContent = text;
+    drop.appendChild(p);
+    drop.hidden = false;
+  }
+  function draw(results) {
+    active = -1;
+    if (!results.length) { note('No users, videos or shorts found.'); return; }
+    drop.textContent = '';
+    var group = '';
+    results.forEach(function (r) {
+      if (r.group !== group) {
+        group = r.group;
+        var h = document.createElement('div');
+        h.className = 'vsx-group';
+        h.textContent = group;
+        drop.appendChild(h);
+      }
+      var a = document.createElement('a');
+      a.className = 'vsx-item';
+      a.href = r.url;
+      var t = document.createElement('strong');
+      t.textContent = r.title;
+      var s = document.createElement('small');
+      s.textContent = r.sub;
+      a.appendChild(t);
+      a.appendChild(s);
+      drop.appendChild(a);
+    });
+    drop.hidden = false;
+  }
+  input.addEventListener('input', function () {
+    clearTimeout(timer);
+    var q = input.value.trim(), mine = ++latest;
+    active = -1;
+    if (q.length < 2) { drop.hidden = true; return; }
+    timer = setTimeout(function () {
+      fetch('admin-search.php?q=' + encodeURIComponent(q), { cache: 'no-store', credentials: 'same-origin' })
+        .then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.json(); })
+        .then(function (j) { if (mine === latest) { draw(j.results || []); } })
+        .catch(function () { if (mine === latest) { note('Search is not available right now.'); } });
+    }, 250);
+  });
+  input.addEventListener('keydown', function (e) {
+    var items = drop.querySelectorAll('.vsx-item');
+    if (e.key === 'Escape') { drop.hidden = true; return; }
+    if (drop.hidden || !items.length) { return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      active = (active + (e.key === 'ArrowDown' ? 1 : (active < 0 ? 0 : -1)) + items.length) % items.length;
+      Array.prototype.forEach.call(items, function (el, i) { el.classList.toggle('is-active', i === active); });
+      items[active].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && active >= 0) {
+      e.preventDefault();
+      window.location.href = items[active].href;
     }
-
-    function vs_timeoff_decide(string $id, bool $approve, string $by): bool {
-        $changed = false;
-        $saved = vs_x_update('time-off.json', function (array $all) use ($id, $approve, $by, &$changed): array {
-            if (!isset($all[$id]) || !is_array($all[$id]) || ($all[$id]['status'] ?? '') !== 'pending') return $all;
-            $all[$id]['status'] = $approve ? 'approved' : 'denied';
-            $all[$id]['decided_by'] = mb_substr($by, 0, 100);
-            $all[$id]['decided_at'] = date('Y-m-d H:i:s');
-            $changed = true;
-            return $all;
-        });
-        return $saved && $changed;
-    }
-
-    // lower-case admin name => [Y-m-d => true] for every approved day off
-    function vs_timeoff_map(): array {
-        $map = [];
-        foreach (vs_x_read('time-off.json') as $r) {
-            if (!is_array($r) || ($r['status'] ?? '') !== 'approved') continue;
-            $key = mb_strtolower(trim((string)($r['admin'] ?? '')));
-            $t = strtotime((string)($r['from'] ?? ''));
-            $end = strtotime((string)($r['to'] ?? ''));
-            if ($key === '' || !$t || !$end) continue;
-            for ($n = 0; $t <= $end && $n < 32; $n++, $t = strtotime('+1 day', $t)) $map[$key][date('Y-m-d', $t)] = true;
-        }
-        return $map;
-    }
-}
-
-// ---------------------------------------------------------------- task due dates
-if (!function_exists('vs_task_apply_due')) {
-    // Call right after vs_task_assign(): finds that admin's newest open task with this title and sets due_at.
-    function vs_task_apply_due(string $admin, string $title, string $dueInput): bool {
-        $dueInput = trim($dueInput);
-        if ($dueInput === '') return true;
-        $ts = strtotime(str_replace('T', ' ', $dueInput));
-        if (!$ts) return false;
-        $bestId = null;
-        $bestAt = '';
-        foreach (vs_task_all() as $id => $t) {
-            if (!is_array($t) || ($t['status'] ?? '') !== 'open') continue;
-            if (mb_strtolower(trim((string)($t['admin'] ?? ''))) !== mb_strtolower(trim($admin))) continue;
-            if (trim((string)($t['title'] ?? '')) !== trim($title)) continue;
-            $at = (string)($t['assigned_at'] ?? '');
-            if ($bestId === null || $at >= $bestAt) { $bestId = (string)$id; $bestAt = $at; }
-        }
-        if ($bestId === null) return false;
-        return vs_task_update(function (array $tasks) use ($bestId, $ts): array {
-            if (isset($tasks[$bestId]) && is_array($tasks[$bestId])) $tasks[$bestId]['due_at'] = date('Y-m-d H:i:s', $ts);
-            return $tasks;
-        });
-    }
-}
+  });
+  document.addEventListener('click', function (e) { if (!form.contains(e.target)) { drop.hidden = true; } });
+})();
+</script>

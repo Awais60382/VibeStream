@@ -2,14 +2,13 @@
 /**
  * VibeStream - Premium checkout page: premium-checkout.php?plan=monthly
  * Put this file in the VibeStream main folder, next to premium.php and header.php.
- * Stripe card payments are processed on Stripe Checkout; bank / wallet transfer remains manual review.
+ * Bank / wallet payment details are shown for reference.
  */
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 require_once __DIR__ . '/connection.php';
 require_once __DIR__ . '/premium-store.php';
-require_once __DIR__ . '/stripe-lib.php';
 
 $me = trim((string)($_SESSION['username'] ?? ''));
 if ($me === '') {
@@ -25,24 +24,19 @@ $plan = VS_PREMIUM_PLANS[$planKey];
 $tierName = $plan['tier'] === 'plus' ? 'Premium Plus' : 'Premium';
 $planName = preg_replace('/^Plus /', '', (string)$plan['label']);
 $price = (float)$plan['price'];
+vs_premium_ensure($pdo);
+
 $payLines = vs_premium_pay_info();
-$cardIssue = '';
-if (!function_exists('curl_init')) {
-    $cardIssue = 'Card payments need PHP cURL enabled in XAMPP. Enable the cURL extension in php.ini and restart Apache.';
-} elseif (preg_match('/^sk_(?:test|live)_[A-Za-z0-9]+$/', VS_STRIPE_SECRET_KEY) !== 1) {
-    $cardIssue = 'Card payments are not configured: the server has no valid Stripe secret key.';
-} elseif (preg_match('/^[a-z]{3}$/', VS_STRIPE_CURRENCY) !== 1) {
-    $cardIssue = 'Card payments are unavailable because the Stripe currency configuration is invalid.';
-} else {
-    try {
-        vs_stripe_base_url();
-    } catch (RuntimeException $e) {
-        $cardIssue = $e->getMessage();
-    }
-}
-$cardOn = $cardIssue === '';
-if (empty($_SESSION['premium_csrf'])) {
-    $_SESSION['premium_csrf'] = bin2hex(random_bytes(32));
+$payMethods = [];
+foreach ($payLines as $index => $line) {
+    $separator = strpos($line, ':');
+    $label = $separator === false ? 'Payment option ' . ($index + 1) : trim(substr($line, 0, $separator));
+    $details = $separator === false ? $line : trim(substr($line, $separator + 1));
+    $payMethods[] = [
+        'label' => $label !== '' ? $label : 'Payment option ' . ($index + 1),
+        'details' => $details !== '' ? $details : $line,
+        'copy' => $line,
+    ];
 }
 $h = static fn($v): string => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 $money = static fn(float $v): string => '$' . number_format($v, 2);
@@ -54,13 +48,13 @@ require_once __DIR__ . '/sidebar-navigation.php';
 .pm-layout{display:flex;align-items:flex-start}
 .pm-layout>.app-sidebar{flex:0 0 240px;width:240px;position:sticky!important;top:74px!important;left:auto!important;height:calc(100vh - 74px);overflow-y:auto;transform:none!important;z-index:1}
 .pm-layout .sidebar-top{display:none}
-.pm-layout .app-sidebar{border-right:1px solid rgba(128,128,128,.25);padding:8px 0;box-sizing:border-box}
+.pm-layout .app-sidebar{border-right:1px solid rgba(255,42,50,.28);padding:8px 0;box-sizing:border-box}
 .pm-layout .app-sidebar a{color:inherit;text-decoration:none}
-.pm-layout .sidebar-block{display:block;padding:8px 12px;border-bottom:1px solid rgba(128,128,128,.25)}
+.pm-layout .sidebar-block{display:block;padding:8px 12px;border-bottom:1px solid rgba(255,42,50,.2)}
 .pm-layout .sidebar-block-title{display:flex;align-items:center;gap:6px;margin:0;padding:10px 12px;font-size:16px;font-weight:700}
 .pm-layout .sidebar-link{display:flex;align-items:center;gap:22px;padding:10px 12px;border-radius:12px;font-size:14px;line-height:1.3}
-.pm-layout .sidebar-link:hover{background:rgba(128,128,128,.16)}
-.pm-layout .sidebar-link.active{background:rgba(128,128,128,.24);font-weight:700}
+.pm-layout .sidebar-link:hover{background:rgba(255,42,50,.12)}
+.pm-layout .sidebar-link.active{background:rgba(255,42,50,.2);font-weight:700}
 .pm-layout .sidebar-icon{display:inline-flex;flex:0 0 24px;width:24px;height:24px}
 .pm-layout .sidebar-icon svg{width:24px;height:24px}
 .pm-layout .sidebar-icon img{width:24px;height:24px;object-fit:contain}
@@ -69,94 +63,213 @@ require_once __DIR__ . '/sidebar-navigation.php';
 .pm-layout .sidebar-account-copy small{opacity:.65}
 .pm-layout .sidebar-account img,.pm-layout .sidebar-account-avatar{width:34px;height:34px;border-radius:50%;object-fit:cover}
 @media (max-width:760px){.pm-layout>.app-sidebar{display:none}}
-.co-page{flex:1;min-width:0;max-width:980px;margin:0 auto;padding:28px clamp(12px,3vw,28px) 80px}
-.co-page h1{font-size:26px;margin:0 0 18px}
-.co-card{display:grid;grid-template-columns:1fr 1.1fr;border-radius:22px;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.35);font-family:system-ui,Arial,sans-serif}
-.co-left{background:#eef1fb;color:#1b1650;padding:34px}
-.co-right{background:#fff;color:#1b1650;padding:34px}
-.co-brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px;color:#5b4cf5;margin-bottom:26px}
-.co-brand img{width:40px;height:40px;border-radius:10px;object-fit:cover}
-.co-note{font-size:13px;color:#5b4cf5;margin-bottom:22px}
-.co-note a{color:inherit}
-.co-line{display:flex;justify-content:space-between;gap:12px;padding:10px 0;font-weight:700}
-.co-line small{display:block;font-weight:400;color:#6b6890;font-size:12px;margin-top:3px}
-.co-sep{border:0;border-top:1px solid #cfd3ea;margin:14px 0}
-.co-total{font-size:24px;font-weight:800}
-.co-tabs{display:flex;gap:12px;margin-bottom:22px}
-.co-tab{display:flex;align-items:center;justify-content:center;gap:8px;flex:1;border:1px solid #dcdff3;background:#fff;border-radius:12px;padding:14px 10px;font:inherit;font-size:14px;color:#5b4cf5;cursor:pointer}
-.co-tab[aria-selected="true"]{background:#eef0ff;border-color:#8c82f7;font-weight:700}
-.co-panel[hidden]{display:none}
-.co-label{display:block;font-size:13px;color:#55527a;margin:14px 0 6px}
-.co-input{width:100%;box-sizing:border-box;background:#eef1fb;border:0;border-bottom:2px solid #c9ccf3;border-radius:10px;padding:14px;font:inherit;color:#4b3fe0}
-.co-input:disabled{background:#eef1fb;color:#8f8cc0;opacity:1;-webkit-text-fill-color:#8f8cc0;cursor:not-allowed}
-.co-input::placeholder{color:#a6a4cf;opacity:1}
-.co-cardnum{position:relative}.co-cardnum .co-input{padding-left:62px}
-.co-mc{position:absolute;left:14px;top:50%;transform:translateY(-50%);display:flex}.co-mc i{width:22px;height:22px;border-radius:50%;background:#e8212b}.co-mc i+i{background:#f7a21b;margin-left:-9px;opacity:.95}
-.co-row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.co-pay{list-style:none;margin:0;padding:0}
-.co-pay li{background:#eef1fb;border-radius:10px;padding:12px 14px;margin-bottom:8px;font-size:14px;word-break:break-word}
-.co-btn{width:100%;margin-top:22px;border:0;border-radius:10px;background:#5b3df5;color:#fff;padding:15px;font:inherit;font-size:17px;font-weight:700;cursor:pointer}
-.co-btn:disabled{opacity:.55;cursor:not-allowed}
-.co-msg{margin-top:14px;padding:12px 14px;border-radius:10px;font-size:14px;background:#fff6e0;color:#5a3d00}
-.co-msg.ok{background:#e3f6ea;color:#14532d}
-.co-msg.err{background:#fde8e8;color:#7a1c1c}
-@media(max-width:1180px){.co-card{grid-template-columns:1fr}}
+body{background:#080808!important;color:#f5eeee}
+body .navbar{background:linear-gradient(90deg,#050505,#120505 55%,#050505)!important;color:#fff!important;border-bottom:1px solid rgba(255,42,50,.38)!important;box-shadow:0 8px 28px -18px rgba(255,26,26,.65)!important}
+body .navbar .site-brand,body .navbar .nav-center,body .navbar .nav-right{color:#fff!important}
+body .navbar .vs-search-box input{background:#0d0606!important;color:#fff!important;border-color:rgba(255,42,50,.38)!important}
+body .navbar .vs-search-box input::placeholder{color:#bcaeae!important}
+body .navbar .vs-theme-toggle,body .navbar .nav-right .upload-btn{background:#0d0606!important;color:#fff!important;border-color:rgba(255,42,50,.38)!important}
+body .navbar .nav-right .upload-btn[data-vs-upgrade]{background:linear-gradient(135deg,#ff343c,#ad0c13)!important;color:#fff!important}
+body .navbar .nav-right .upload-btn.vs-create-btn:hover,body .navbar .vs-theme-toggle:hover{border-color:#ff343c!important;box-shadow:0 0 14px rgba(255,26,26,.2)!important}
+.pm-layout>.app-sidebar{background:#080808!important;color:#f5eeee!important;border-right:1px solid rgba(255,42,50,.32)!important}
+.pm-layout .sidebar-block{border-color:rgba(255,42,50,.22)!important}
+.pm-layout .sidebar-block-title{color:#ff5961}
+.pm-layout .sidebar-link{color:#c7baba!important}
+.pm-layout .sidebar-link:hover{background:rgba(255,42,50,.12)!important;color:#fff!important}
+.pm-layout .sidebar-link.active{background:linear-gradient(135deg,#ff343c,#ad0c13)!important;color:#fff!important;box-shadow:0 0 18px rgba(255,26,26,.26)}
+.co-page{--co-page:#0a0a0a;--co-card:#111;--co-text:#f5eeee;--co-muted:#b8a8a8;--co-line:rgba(255,55,62,.3);--co-field:#190a0b;--co-primary:#ff3038;--co-primary-soft:rgba(255,42,50,.12);--co-shadow:0 12px 36px rgba(0,0,0,.55),0 0 28px -18px rgba(255,26,26,.55);flex:1;min-width:0;max-width:1000px;margin:0 auto;padding:28px clamp(14px,3vw,32px) 72px;color:var(--co-text);font-family:system-ui,Arial,sans-serif}
+.co-page a{color:var(--co-primary)}
+.co-topbar{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+.co-back{display:inline-grid;width:42px;height:42px;place-items:center;border:1px solid var(--co-line);border-radius:50%;background:var(--co-card);color:var(--co-text)!important;text-decoration:none;font-size:20px}
+.co-topbar-copy small{display:block;color:var(--co-muted);font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase}
+.co-topbar-copy strong{font-size:18px}
+.co-card{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);border:1px solid var(--co-line);border-radius:22px;overflow:hidden;background:var(--co-card);box-shadow:var(--co-shadow)}
+.co-left{padding:30px;background:var(--co-page);color:var(--co-text)}
+.co-right{min-width:0;padding:30px;background:var(--co-card);color:var(--co-text)}
+.co-brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;margin-bottom:24px}
+.co-brand img{width:42px;height:42px;border-radius:12px;object-fit:cover}
+.co-overline{font-size:12px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--co-muted)}
+.co-plan-name{margin:8px 0 4px;font-size:22px;font-weight:800}
+.co-plan-sub{margin:0;color:var(--co-muted);font-size:14px}
+.co-price-card{margin:22px 0;padding:20px;border:1px solid var(--co-line);border-radius:18px;background:var(--co-card)}
+.co-price-label{display:block;color:var(--co-muted);font-weight:700}
+.co-total{display:block;margin:4px 0;font-size:38px;line-height:1.1;font-weight:850;letter-spacing:-.04em}
+.co-price-state{display:inline-flex;align-items:center;margin-top:8px;padding:5px 10px;border:1px solid rgba(255,55,62,.38);border-radius:6px;background:rgba(255,42,50,.13);color:#ff858a;font-size:12px;font-weight:800;letter-spacing:.04em}
+.co-plan-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.co-plan-chip{padding:8px 11px;border-radius:10px;background:var(--co-field);color:var(--co-text);font-size:13px;font-weight:650}
+.co-summary-lines{margin-top:20px}
+.co-line{display:flex;justify-content:space-between;gap:14px;padding:11px 0;border-bottom:1px solid var(--co-line);font-weight:650}
+.co-line small{display:block;margin-top:3px;color:var(--co-muted);font-size:12px;font-weight:400}
+.co-sep{display:none}
+.co-line-total{padding-top:16px;border:0;font-size:16px}
+.co-line-total strong{font-size:18px}
+.co-note{font-size:13px;color:var(--co-muted);line-height:1.5}
+.co-note a{font-weight:700;text-decoration:none}
+.co-panel-heading{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.co-panel-icon{display:grid;flex:0 0 44px;width:44px;height:44px;place-items:center;border-radius:13px;background:var(--co-primary-soft);color:var(--co-primary)}
+.co-panel-heading h2{margin:0;font-size:18px}
+.co-panel-heading p{margin:3px 0 0;color:var(--co-muted);font-size:13px}
+.co-pay{display:grid;gap:10px;list-style:none;margin:0;padding:0}
+.co-pay li{display:flex;align-items:center;gap:12px;min-width:0;padding:14px;border:1px solid var(--co-line);border-radius:15px;background:var(--co-card);box-shadow:0 3px 12px rgba(0,0,0,.3)}
+.co-pay-icon{display:grid;flex:0 0 40px;width:40px;height:40px;place-items:center;border-radius:12px;background:var(--co-primary-soft);color:var(--co-primary);font-size:18px}
+.co-pay-copy{min-width:0;flex:1}
+.co-pay-copy small{display:block;margin-bottom:3px;color:var(--co-muted);font-size:12px;font-weight:700}
+.co-pay-copy strong{display:block;overflow-wrap:anywhere;font-size:14px;font-weight:700}
+.co-copy{flex:0 0 auto;border:0;border-radius:10px;background:var(--co-field);color:var(--co-primary);padding:9px 13px;font:inherit;font-size:13px;font-weight:750;cursor:pointer}
+.co-copy:hover{filter:brightness(.96)}
+.co-pay-actions{display:flex;flex:0 0 auto;gap:6px}
+.co-share{display:grid;width:38px;place-items:center;border:0;border-radius:10px;background:var(--co-field);color:var(--co-primary);cursor:pointer}
+.co-share:hover{filter:brightness(.96)}
+.co-step{margin:20px 0 8px;font-size:14px;font-weight:750}
+.co-amount-hint{margin:0 0 10px;color:var(--co-muted);font-size:13px}
+.co-msg{margin-top:14px;padding:12px 14px;border:1px solid rgba(255,55,62,.38);border-radius:12px;font-size:14px;line-height:1.45;background:rgba(255,42,50,.12);color:#ffc4c6}
+.co-msg.ok{background:rgba(255,42,50,.1);color:#ffb5b8;border-color:rgba(255,55,62,.38)}
+.co-msg.err{background:rgba(255,42,50,.17);color:#ff858a;border-color:#ff535a}
+.co-security{display:flex;align-items:center;gap:8px;margin:16px 0 0;color:var(--co-muted);font-size:12px}
+.co-security svg{flex:none;color:#ff535a}
+@media(max-width:1100px){.co-card{grid-template-columns:1fr}.co-left,.co-right{padding:26px}}
+@media(max-width:760px){.co-page{padding:18px 14px 44px}.co-topbar{margin-bottom:14px}.co-card{border-radius:18px}.co-left,.co-right{padding:20px}.co-brand{margin-bottom:18px}.co-price-card{margin:16px 0;padding:17px}.co-total{font-size:34px}.co-pay li{padding:12px}.co-copy{padding:9px 10px}}
+
+html[data-theme="light"] body{
+  background:#f7f5f5!important;
+  color:#191516!important;
+}
+html[data-theme="light"] body .navbar{
+  background:rgba(255,255,255,.97)!important;
+  color:#191516!important;
+  border-bottom-color:rgba(217,16,32,.24)!important;
+  box-shadow:0 6px 22px -16px rgba(90,20,25,.3)!important;
+}
+html[data-theme="light"] body .navbar .site-brand,
+html[data-theme="light"] body .navbar .nav-center,
+html[data-theme="light"] body .navbar .nav-right{color:#191516!important}
+html[data-theme="light"] body .navbar .vs-search-box input{
+  background:#fff!important;
+  color:#191516!important;
+  border-color:#dfc9cb!important;
+}
+html[data-theme="light"] body .navbar .vs-search-box input::placeholder{color:#817477!important}
+html[data-theme="light"] body .navbar .vs-theme-toggle,
+html[data-theme="light"] body .navbar .nav-right .upload-btn{
+  background:#fff!important;
+  color:#34292b!important;
+  border-color:#dfc9cb!important;
+}
+html[data-theme="light"] body .navbar .nav-right .upload-btn[data-vs-upgrade]{
+  background:linear-gradient(135deg,#e51b2b,#b90e1b)!important;
+  color:#fff!important;
+}
+html[data-theme="light"] .pm-layout>.app-sidebar{
+  background:#fff!important;
+  color:#191516!important;
+  border-right-color:rgba(217,16,32,.22)!important;
+}
+html[data-theme="light"] .pm-layout .sidebar-block{border-color:rgba(217,16,32,.16)!important}
+html[data-theme="light"] .pm-layout .sidebar-block-title{color:#a90f1a}
+html[data-theme="light"] .pm-layout .sidebar-link{color:#4a3b3d!important}
+html[data-theme="light"] .pm-layout .sidebar-link:hover{background:#fff0f1!important;color:#9f101a!important}
+html[data-theme="light"] .pm-layout .sidebar-link.active{
+  background:linear-gradient(135deg,#e51b2b,#b90e1b)!important;
+  color:#fff!important;
+  box-shadow:0 0 14px rgba(217,16,32,.18);
+}
+html[data-theme="light"] .co-page{
+  --co-page:#f7f5f5;
+  --co-card:#fff;
+  --co-text:#191516;
+  --co-muted:#675b5d;
+  --co-line:rgba(180,35,45,.22);
+  --co-field:#f5eeee;
+  --co-primary:#c6101d;
+  --co-primary-soft:rgba(217,16,32,.09);
+  --co-shadow:0 12px 36px rgba(40,20,20,.10),0 0 28px -18px rgba(217,16,32,.18);
+}
+html[data-theme="light"] .co-card{background:#fff}
+html[data-theme="light"] .co-left{background:#f7f5f5;color:#191516}
+html[data-theme="light"] .co-right{background:#fff;color:#191516}
+html[data-theme="light"] .co-plan-name,
+html[data-theme="light"] .co-panel-heading h2,
+html[data-theme="light"] .co-step,
+html[data-theme="light"] .co-line,
+html[data-theme="light"] .co-total{color:#191516}
+html[data-theme="light"] .co-brand{color:#c6101d}
+html[data-theme="light"] .co-price-card{
+  background:#fff;
+  border-color:rgba(180,35,45,.22);
+}
+html[data-theme="light"] .co-plan-chip{background:#f5eeee;color:#34292b}
+html[data-theme="light"] .co-pay li{
+  background:#fff;
+  box-shadow:0 3px 12px rgba(40,20,20,.06);
+}
+html[data-theme="light"] .co-copy,
+html[data-theme="light"] .co-share{background:#fff0f1;color:#b90e1b}
+html[data-theme="light"] .co-copy:hover,
+html[data-theme="light"] .co-share:hover{background:#ffe5e7;filter:none}
+html[data-theme="light"] .co-msg{color:#8e1920;background:#fff0f1}
+html[data-theme="light"] .co-msg.ok{color:#17643a;background:#edf8f0;border-color:#b9dfc5}
+html[data-theme="light"] .co-msg.err{color:#9e1721;background:#fff0f1;border-color:#eaa0a5}
 </style>
 <div class="pm-layout">
 <?php vs_render_sidebar('premium'); ?>
 <main class="co-page">
-  <h1>Payment</h1>
+  <div class="co-topbar">
+    <a class="co-back" href="premium.php" aria-label="Back to Premium plans">&larr;</a>
+    <div class="co-topbar-copy"><small>VibeStream Premium</small><strong>Secure checkout</strong></div>
+  </div>
   <div class="co-card">
     <section class="co-left" aria-label="Order summary">
-      <div class="co-brand"><img src="branding-icon.php?size=96" alt="" onerror="this.style.display='none'"><span>VibeStream</span></div>
-      <div class="co-note">Your receipt appears under <a href="premium.php">Your payments</a> once the payment is approved.</div>
-      <div class="co-line"><span><?php echo $h($tierName . ' ' . $planName); ?><small><?php echo (int)$plan['days']; ?> days of access</small></span><span><?php echo $h($money($price)); ?></span></div>
-      <div class="co-line"><span>Discounts &amp; offers</span><span>$0.00</span></div>
-      <hr class="co-sep">
-      <div class="co-line"><span>Tax</span><span>$0.00</span></div>
-      <div class="co-line"><span>Total</span><span class="co-total"><?php echo $h($money($price)); ?></span></div>
-      <p class="co-note" style="margin-top:20px"><a href="premium.php">&larr; Change plan</a></p>
+      <a class="co-brand" href="index.php"><img src="branding-icon.php?size=96" alt="" onerror="this.style.display='none'"><span>VibeStream</span></a>
+      <span class="co-overline">Your order</span>
+      <h1 class="co-plan-name"><?php echo $h($tierName . ' ' . $planName); ?></h1>
+      <p class="co-plan-sub">Premium access for <?php echo (int)$plan['days']; ?> days</p>
+      <div class="co-price-card">
+        <span class="co-price-label">Total due</span>
+        <strong class="co-total"><?php echo $h($money($price)); ?></strong>
+        <span class="co-price-state">PAYMENT DUE</span>
+        <div class="co-plan-chips">
+          <span class="co-plan-chip"><?php echo (int)$plan['days']; ?> days</span>
+          <span class="co-plan-chip"><?php echo $h($plan['label']); ?></span>
+        </div>
+      </div>
+      <div class="co-summary-lines">
+        <div class="co-line"><span><?php echo $h($tierName . ' ' . $planName); ?><small>Premium membership</small></span><span><?php echo $h($money($price)); ?></span></div>
+        <div class="co-line"><span>Discounts &amp; offers</span><span>$0.00</span></div>
+        <div class="co-line"><span>Tax</span><span>$0.00</span></div>
+        <div class="co-line co-line-total"><span>Total</span><strong><?php echo $h($money($price)); ?></strong></div>
+      </div>
+      <p class="co-note" style="margin-top:18px">Your receipt appears under <a href="premium.php">Your payments</a> after your payment is approved. <a href="premium.php">Change plan</a></p>
     </section>
 
     <section class="co-right" aria-label="Payment">
-      <div class="co-tabs" role="tablist">
-        <button class="co-tab" type="button" role="tab" id="tabCard" aria-selected="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M2 10h20M6 15h4"/></svg><span>Credit card</span></button>
-        <button class="co-tab" type="button" role="tab" id="tabBank" aria-selected="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 4l9 5.5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/></svg><span>Bank / wallet transfer</span></button>
-      </div>
-
-      <div class="co-panel" id="panelCard">
-        <?php if ($cardOn): ?>
-          <div class="co-msg ok">Pay by card on Stripe's secure page. Your card details go straight to Stripe and are never stored on VibeStream.</div>
-          <form method="post" action="premium-stripe.php">
-            <input type="hidden" name="csrf" value="<?php echo $h($_SESSION['premium_csrf']); ?>">
-            <input type="hidden" name="plan" value="<?php echo $h($planKey); ?>">
-            <button class="co-btn" type="submit">Pay now <?php echo $h($money($price)); ?></button>
-          </form>
-        <?php else: ?>
-          <div class="co-msg"><?php echo $h($cardIssue); ?></div>
-          <p class="co-note">To enable card checkout, configure these variables in Apache's active VirtualHost, then restart Apache:</p>
-          <ul class="co-pay">
-            <li><code>SetEnv STRIPE_SECRET_KEY "84545648664"</code></li>
-            <li><code>SetEnv VIBESTREAM_BASE_URL "http://localhost/VibeStream"</code></li>
-          </ul>
-          <p class="co-note">Use your own Stripe test key from the Stripe Dashboard. Never put the key in browser code or share it in chat. Card details are entered only on Stripe's secure checkout page.</p>
-        <?php endif; ?>
-      </div>
-
-      <div class="co-panel" id="panelBank" hidden>
+      <div class="co-panel">
         <?php if (!$payLines): ?>
           <div class="co-msg">Payments are not open yet. Please check back soon.</div>
         <?php endif; ?>
         <?php $coOpen = $payLines; ?>
-        <label class="co-label">1. Send <?php echo $h($money($price)); ?> using one of these:</label>
+        <div class="co-panel-heading">
+          <span class="co-panel-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 4l9 5.5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/></svg></span>
+          <div><h2>Bank / wallet</h2><p>Send the exact amount using one of these payment options.</p></div>
+        </div>
+        <p class="co-step">1. Choose a payment detail</p>
+        <p class="co-amount-hint">Send exactly <?php echo $h($money($price)); ?> for this order.</p>
         <ul class="co-pay">
-          <?php foreach ($payLines as $line): ?><li><?php echo $h($line); ?></li><?php endforeach; ?>
-          <?php if (!$payLines): ?><li style="opacity:.6">Payment details will appear here.</li><?php endif; ?>
+          <?php foreach ($payMethods as $index => $method): ?>
+            <li>
+              <span class="co-pay-icon" aria-hidden="true"><?php echo $index === 0 ? '<i class="bi bi-bank"></i>' : '<i class="bi bi-wallet2"></i>'; ?></span>
+              <span class="co-pay-copy"><small><?php echo $h($method['label']); ?></small><strong><?php echo $h($method['details']); ?></strong></span>
+              <span class="co-pay-actions">
+                <button class="co-copy" type="button" data-co-copy="<?php echo $h($method['copy']); ?>" aria-label="Copy <?php echo $h($method['label']); ?>">Copy</button>
+                <button class="co-share" type="button" data-co-share="<?php echo $h($method['copy']); ?>" data-co-share-title="<?php echo $h($method['label']); ?>" aria-label="Share <?php echo $h($method['label']); ?>">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.6 6.8-4.2m-6.8 7 6.8 4.2"/></svg>
+                </button>
+              </span>
+            </li>
+          <?php endforeach; ?>
+          <?php if (!$payLines): ?><li><span class="co-pay-copy"><strong>Payment details will appear here.</strong></span></li><?php endif; ?>
         </ul>
-        <label class="co-label" for="coRef">2. Enter the transaction ID from your payment</label>
-        <input class="co-input" id="coRef" maxlength="100" autocomplete="off" placeholder="Transaction ID"<?php echo $coOpen ? '' : ' disabled'; ?>>
-        <button class="co-btn" type="button" id="coPay"<?php echo $coOpen ? '' : ' disabled'; ?>>Pay now: I have sent <?php echo $h($money($price)); ?></button>
         <div class="co-msg" id="coMsg" hidden></div>
+        <p class="co-security"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Premium activates after we confirm your payment.</p>
       </div>
     </section>
   </div>
@@ -165,31 +278,54 @@ require_once __DIR__ . '/sidebar-navigation.php';
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   var $ = function (i) { return document.getElementById(i); };
-  var PLAN = <?php echo json_encode($planKey); ?>;
-  function show(card) {
-    $('tabCard').setAttribute('aria-selected', card);
-    $('tabBank').setAttribute('aria-selected', !card);
-    $('panelCard').hidden = !card;
-    $('panelBank').hidden = card;
+  function say(text, cls) {
+    var m = $('coMsg'); if (!m) return;
+    m.hidden = false; m.className = 'co-msg ' + (cls || ''); m.textContent = text;
   }
-  $('tabCard').onclick = function () { show(true); };
-  $('tabBank').onclick = function () { show(false); };
-  var btn = $('coPay');
-  if (!btn) return;
-  function say(text, cls) { var m = $('coMsg'); m.hidden = false; m.className = 'co-msg ' + (cls || ''); m.textContent = text; }
-  btn.onclick = function () {
-    var ref = $('coRef').value.trim();
-    if (ref.length < 4) { say('Enter the transaction ID from your payment (at least 4 characters).', 'err'); return; }
-    if (!window.VSPremium) { say('The page is still loading. Try again in a moment.', 'err'); return; }
-    btn.disabled = true;
-    VSPremium.request(PLAN, ref).then(function () {
-      say('Payment details sent. Premium turns on once we confirm your payment.', 'ok');
-      $('coRef').disabled = true;
-      setTimeout(function () { location.href = 'premium.php'; }, 2500);
-    }).catch(function (e) {
-      say(e.message || 'Something went wrong.', 'err'); btn.disabled = false;
+  document.querySelectorAll('[data-co-copy]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var text = button.getAttribute('data-co-copy') || '';
+      var copied = function () {
+        var oldText = button.textContent;
+        button.textContent = 'Copied';
+        setTimeout(function () { button.textContent = oldText; }, 1600);
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(copied).catch(function () {
+          say('Could not copy the payment details. Please select and copy them manually.', 'err');
+        });
+        return;
+      }
+      var field = document.createElement('textarea');
+      field.value = text;
+      field.setAttribute('readonly', '');
+      field.style.position = 'fixed';
+      field.style.opacity = '0';
+      document.body.appendChild(field);
+      field.select();
+      var success = document.execCommand('copy');
+      field.remove();
+      if (success) copied();
+      else say('Could not copy the payment details. Please select and copy them manually.', 'err');
     });
-  };
+  });
+  document.querySelectorAll('[data-co-share]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var text = button.getAttribute('data-co-share') || '';
+      if (navigator.share) {
+        navigator.share({ title: button.getAttribute('data-co-share-title') || 'VibeStream payment details', text: text })
+          .catch(function (error) {
+            if (error.name !== 'AbortError') say('Could not share the payment details.', 'err');
+          });
+        return;
+      }
+      var copyButton = button.parentElement.querySelector('[data-co-copy]');
+      if (copyButton) {
+        copyButton.click();
+        say('Sharing is not available here. Payment details copied instead.', 'ok');
+      }
+    });
+  });
 });
 </script>
 </body>

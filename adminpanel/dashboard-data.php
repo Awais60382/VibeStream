@@ -988,3 +988,47 @@ foreach ($vsdStatus as $vsdI => $vsdRow) {
 $vsdFeedKinds = ['bi-person-plus' => 'user', 'bi-flag' => 'report', 'bi-lightning-charge' => 'short', 'bi-play-btn' => 'video', 'bi-chat-left-text' => 'comment'];
 $vsdFeedIcons = ['user' => 'bi-person-plus-fill', 'video' => 'bi-play-fill', 'short' => 'bi-lightning-charge-fill', 'comment' => 'bi-chat-dots-fill', 'report' => 'bi-flag-fill'];
 $vsdFeedTones = ['user' => 'purple', 'video' => 'indigo', 'short' => 'green', 'comment' => 'blue', 'report' => 'red'];
+/* ---------- Motivational line for the greeting ---------- */
+$vsdMotivation = '';
+if (isset($trend['users']) && is_array($trend['users']) && (int)($trend['users']['now'] ?? 0) > 0) {
+    $n = (int)$trend['users']['now'];
+    $vsdMotivation = 'You\'ve gained ' . number_format($n) . ' new user' . ($n === 1 ? '' : 's') . ' this week!';
+} elseif ($vsdTotalUploads > 0) {
+    $vsdMotivation = 'Your platform has ' . number_format($vsdTotalUploads) . ' upload' . ($vsdTotalUploads === 1 ? '' : 's') . ' and counting!';
+} elseif ($cardPeopleValue > 0) {
+    $vsdMotivation = 'Welcome back! ' . number_format($cardPeopleValue) . ' ' . mb_strtolower($cardPeopleLabel) . ' are with you.';
+}
+
+/* ---------- Sparkline data: last 7 days daily counts ---------- */
+$vsdSparklines = ['users' => [], 'videos' => [], 'shorts' => [], 'views' => []];
+$vsdSparkDayKeys = array_slice(array_keys($succDays), -7);
+foreach ($vsdSparkDayKeys as $spk) {
+    $vsdSparklines['users'][]  = (int)($succDays[$spk]['s'] ?? 0);
+    $vsdSparklines['videos'][] = 0; // filled below
+    $vsdSparklines['shorts'][] = 0; // filled below
+    $vsdSparklines['views'][]  = (int)($vsdViewsByDay[$spk] ?? 0);
+}
+// split uploads by type using per-day counts
+$vsdSparkVideosByDay = [];
+$vsdSparkShortsByDay = [];
+if (isset($pdo) && $pdo instanceof PDO) {
+    foreach (['videos' => &$vsdSparkVideosByDay, 'shorts' => &$vsdSparkShortsByDay] as $vsdSpT => &$vsdSpArr) {
+        try {
+            $vsdSpC = vs_cols($pdo, $vsdSpT);
+            if (!$vsdSpC) { continue; }
+            $vsdSpD = vs_pick($vsdSpC, ['created_at','uploaded_at','upload_date','date_added','created_on','added_at','published_at','date']);
+            if (!$vsdSpD) { continue; }
+            $vsdSpSince = date('Y-m-d 00:00:00', strtotime('-6 days'));
+            $vsdSpSt = $pdo->prepare('SELECT DATE(' . vs_q($vsdSpD) . ') AS d, COUNT(*) AS c FROM ' . vs_q($vsdSpT) . ' WHERE ' . vs_q($vsdSpD) . ' >= :s GROUP BY DATE(' . vs_q($vsdSpD) . ')');
+            $vsdSpSt->execute([':s' => $vsdSpSince]);
+            foreach ($vsdSpSt->fetchAll(PDO::FETCH_ASSOC) as $vsdSpRow) {
+                $vsdSpArr[(string)$vsdSpRow['d']] = (int)$vsdSpRow['c'];
+            }
+        } catch (Throwable $e) {}
+    }
+    unset($vsdSpArr);
+}
+foreach ($vsdSparkDayKeys as $vsdSpI => $vsdSpK) {
+    $vsdSparklines['videos'][$vsdSpI] = (int)($vsdSparkVideosByDay[$vsdSpK] ?? 0);
+    $vsdSparklines['shorts'][$vsdSpI] = (int)($vsdSparkShortsByDay[$vsdSpK] ?? 0);
+}

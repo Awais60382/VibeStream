@@ -401,48 +401,24 @@ require_once __DIR__ . '/header.php';
 :root {
   --vs-red:  #ff2631;
   --vs-red2: #b80d17;
-  --vs-bg:   #0f0f0f;
-  --vs-page: radial-gradient(900px 480px at 8% -8%,rgba(181,13,22,.12),transparent 70%),radial-gradient(800px 420px at 100% 0,rgba(255,42,50,.08),transparent 70%),#0f0f0f;
-  --vs-card: #16161a;
-  --vs-card-fill: linear-gradient(145deg,#16161a,#121215);
-  --vs-card2:#202027;
-  --vs-line: rgba(181,13,22,.4);
-  --vs-line2:rgba(255,255,255,.09);
-  --vs-text: #f5f5f7;
-  --vs-muted:#aaaab4;
-  --vs-glow: rgba(255,42,50,.28);
-  --vs-card-shadow: 0 0 26px -10px rgba(181,13,22,.4);
-  --vs-hover: rgba(255,255,255,.05);
-  --vs-toggle-off: rgba(255,255,255,.12);
-  --vs-savebar-bg: rgba(15,15,15,.96);
+  --vs-bg:   #0d0d0f;
+  --vs-card: #131316;
+  --vs-card2:#1a1a1e;
+  --vs-line: rgba(255,38,49,.18);
+  --vs-line2:rgba(255,255,255,.07);
+  --vs-text: #f0f0f4;
+  --vs-muted:#9a9aaa;
+  --vs-glow: rgba(255,38,49,.28);
   --vs-on:   #22c55e;
   --vs-warn: #f59e0b;
   --radius:  14px;
 }
-html { color-scheme:dark; }
-html[data-bs-theme="light"],html[data-theme="light"] {
-  color-scheme:light;
-  --vs-bg: #f5f6fa;
-  --vs-page: radial-gradient(900px 480px at 8% -8%,rgba(181,13,22,.08),transparent 70%),radial-gradient(800px 420px at 100% 0,rgba(255,42,50,.07),transparent 70%),#f5f6fa;
-  --vs-card: #fff;
-  --vs-card-fill: linear-gradient(145deg,#fff,#fbfbfe);
-  --vs-card2: #fff;
-  --vs-line: rgba(181,13,22,.28);
-  --vs-line2: rgba(38,28,40,.12);
-  --vs-text: #17171c;
-  --vs-muted: #666671;
-  --vs-glow: rgba(181,13,22,.18);
-  --vs-card-shadow: 0 0 20px -12px rgba(181,13,22,.3);
-  --vs-hover: rgba(181,13,22,.06);
-  --vs-toggle-off: #d7d9e0;
-  --vs-savebar-bg: rgba(245,246,250,.96);
-}
 
 /* ---- layout shell ---- */
-.ps-wrap { display:flex; flex-direction:column; gap:0; padding:28px 32px 112px; min-height:100vh; color:var(--vs-text); background:var(--vs-page); }
+.ps-wrap { display:flex; flex-direction:column; gap:0; padding:24px 28px 100px; min-height:100vh; color:var(--vs-text); background:var(--vs-bg); }
 
 /* ---- hero ---- */
-.ps-hero { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px 24px; margin-bottom:24px; padding:2px 0 18px; border-bottom:1px solid var(--vs-line2); }
+.ps-hero { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px 24px; margin-bottom:22px; }
 .ps-hero-left { display:flex; align-items:center; gap:16px; }
 .ps-hero-icon { width:54px; height:54px; border-radius:14px; display:grid; place-items:center; font-size:1.6rem; color:#fff; background:linear-gradient(135deg,var(--vs-red),var(--vs-red2)); box-shadow:0 0 28px var(--vs-glow); flex:0 0 auto; }
 .ps-hero h1 { margin:0; font-size:1.6rem; font-weight:800; letter-spacing:-.02em; }
@@ -464,27 +440,27 @@ html[data-bs-theme="light"],html[data-theme="light"] {
 .ps-alert.warn { background:rgba(245,158,11,.1); border:1px solid rgba(245,158,11,.3); color:#fcd34d; }
 
 /* ---- tab bar ---- */
-.ps-tabs { display:flex; gap:5px; overflow-x:auto; padding:6px; border-radius:16px; background:var(--vs-card); border:1px solid var(--vs-line2); margin-bottom:22px; scrollbar-width:none; box-shadow:var(--vs-card-shadow); }
+.ps-tabs { display:flex; gap:4px; overflow-x:auto; padding:5px; border-radius:14px; background:var(--vs-card); border:1px solid var(--vs-line2); margin-bottom:20px; scrollbar-width:none; }
 .ps-tabs::-webkit-scrollbar { display:none; }
-.ps-tab { display:inline-flex; align-items:center; gap:8px; white-space:nowrap; padding:10px 16px; border:0; border-radius:11px; background:transparent; color:var(--vs-muted); font-weight:700; font-size:.875rem; cursor:pointer; transition:.18s ease; }
-.ps-tab:hover  { color:var(--vs-text); background:var(--vs-hover); }
+.ps-tab { display:inline-flex; align-items:center; gap:8px; white-space:nowrap; padding:9px 16px; border:0; border-radius:10px; background:transparent; color:var(--vs-muted); font-weight:600; font-size:.875rem; cursor:pointer; transition:.15s; }
+.ps-tab:hover  { color:var(--vs-text); background:rgba(255,255,255,.05); }
 .ps-tab.active { color:#fff; background:linear-gradient(135deg,var(--vs-red),var(--vs-red2)); box-shadow:0 4px 16px var(--vs-glow); }
 .ps-tab i { font-size:1rem; }
 
 /* ---- settings grid ---- */
-.ps-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; align-items:stretch; }
+.ps-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; }
 
 /* ---- card ---- */
-.ps-card { background:var(--vs-card-fill); border:1px solid var(--vs-line); border-radius:16px; padding:22px; box-shadow:var(--vs-card-shadow); transition:border-color .18s,box-shadow .18s,transform .18s; }
-.ps-card:hover { border-color:var(--vs-red); box-shadow:var(--vs-card-shadow),0 0 26px var(--vs-glow); }
-.ps-card-head { display:flex; align-items:center; gap:12px; margin-bottom:18px; padding-bottom:14px; border-bottom:1px solid var(--vs-line2); }
-.ps-card-icon { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; font-size:1.08rem; color:var(--vs-red); background:rgba(255,38,49,.11); border:1px solid rgba(255,38,49,.12); flex:0 0 auto; }
-.ps-card-head h2 { margin:0; font-size:1.05rem; font-weight:800; letter-spacing:-.01em; }
-.ps-card-head p  { margin:3px 0 0; font-size:.79rem; color:var(--vs-muted); }
+.ps-card { background:var(--vs-card); border:1px solid var(--vs-line2); border-radius:var(--radius); padding:20px; transition:border-color .15s,box-shadow .15s; }
+.ps-card:hover { border-color:var(--vs-line); box-shadow:0 0 24px rgba(255,38,49,.1); }
+.ps-card-head { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+.ps-card-icon { width:36px; height:36px; border-radius:10px; display:grid; place-items:center; font-size:1.1rem; color:var(--vs-red); background:rgba(255,38,49,.12); flex:0 0 auto; }
+.ps-card-head h2 { margin:0; font-size:1rem; font-weight:700; }
+.ps-card-head p  { margin:2px 0 0; font-size:.78rem; color:var(--vs-muted); }
 
 /* ---- form elements ---- */
 .ps-label { display:block; font-size:.82rem; font-weight:600; color:var(--vs-muted); margin-bottom:5px; }
-.ps-input, .ps-select, .ps-textarea { width:100%; min-height:42px; background:var(--vs-card2); border:1px solid var(--vs-line2); border-radius:10px; color:var(--vs-text); padding:9px 12px; font-size:.88rem; transition:.15s; outline:0; font-family:inherit; box-sizing:border-box; }
+.ps-input, .ps-select, .ps-textarea { width:100%; background:var(--vs-card2); border:1px solid var(--vs-line2); border-radius:10px; color:var(--vs-text); padding:9px 12px; font-size:.88rem; transition:.15s; outline:0; font-family:inherit; box-sizing:border-box; }
 .ps-input:focus, .ps-select:focus, .ps-textarea:focus { border-color:var(--vs-red); box-shadow:0 0 0 3px rgba(255,38,49,.18); }
 .ps-textarea { resize:vertical; min-height:80px; }
 .ps-hint { font-size:.75rem; color:var(--vs-muted); margin-top:5px; line-height:1.4; }
@@ -493,14 +469,14 @@ html[data-bs-theme="light"],html[data-theme="light"] {
 .ps-mb { margin-bottom:14px; }
 
 /* ---- toggle switch ---- */
-.ps-switch-row { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:49px; padding:10px 0; border-bottom:1px solid var(--vs-line2); }
+.ps-switch-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:9px 0; border-bottom:1px solid var(--vs-line2); }
 .ps-switch-row:last-child { border-bottom:0; }
 .ps-switch-label { font-size:.88rem; font-weight:600; }
 .ps-switch-desc  { font-size:.75rem; color:var(--vs-muted); margin-top:2px; }
 /* native checkbox restyled as pill toggle */
 .ps-toggle { position:relative; display:inline-block; width:44px; height:24px; flex:0 0 44px; }
 .ps-toggle input { opacity:0; width:0; height:0; }
-.ps-toggle-track { position:absolute; inset:0; border-radius:999px; background:var(--vs-toggle-off); cursor:pointer; transition:.2s; }
+.ps-toggle-track { position:absolute; inset:0; border-radius:999px; background:rgba(255,255,255,.12); cursor:pointer; transition:.2s; }
 .ps-toggle input:checked + .ps-toggle-track { background:var(--vs-red); box-shadow:0 0 10px var(--vs-glow); }
 .ps-toggle-track::before { content:''; position:absolute; width:18px; height:18px; left:3px; top:3px; border-radius:50%; background:#fff; transition:.2s; box-shadow:0 1px 4px rgba(0,0,0,.35); }
 .ps-toggle input:checked + .ps-toggle-track::before { left:23px; }
@@ -531,7 +507,7 @@ html[data-bs-theme="light"],html[data-theme="light"] {
 .ps-bottom { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; margin-top:16px; }
 
 /* ---- sticky save bar ---- */
-.ps-savebar { position:fixed; bottom:0; left:0; right:0; z-index:100; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px 32px; background:var(--vs-savebar-bg); border-top:1px solid var(--vs-line2); backdrop-filter:blur(10px); }
+.ps-savebar { position:fixed; bottom:0; left:0; right:0; z-index:100; display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px 32px; background:rgba(13,13,15,.96); border-top:1px solid var(--vs-line2); backdrop-filter:blur(10px); }
 .ps-savebar-left { display:flex; align-items:center; gap:8px; font-size:.85rem; color:var(--vs-warn); }
 .ps-savebar-left.hidden { visibility:hidden; }
 .ps-savebar-left i { font-size:1rem; }
@@ -563,6 +539,11 @@ html[data-bs-theme="light"],html[data-theme="light"] {
 
 /* ---- divider ---- */
 .ps-divider { border:0; border-top:1px solid var(--vs-line2); margin:14px 0; }
+
+/* ---- timezone dropdown scrollbar ---- */
+#ps-tz-list::-webkit-scrollbar { width:5px; }
+#ps-tz-list::-webkit-scrollbar-track { background:transparent; }
+#ps-tz-list::-webkit-scrollbar-thumb { background:var(--vs-red); border-radius:99px; }
 
 /* ---- responsive ---- */
 @media(max-width:900px) {
@@ -629,9 +610,6 @@ html[data-bs-theme="light"],html[data-theme="light"] {
   <form method="post" id="ps-form">
     <input type="hidden" name="csrf_token" value="<?php echo $h($_SESSION['vs_app_settings_csrf']); ?>">
     <input type="hidden" name="action" value="save_app_settings">
-    <input type="hidden" id="ps-date-format-hidden" name="date_format" value="<?php echo $h($dateFormat); ?>">
-    <input type="hidden" id="ps-timezone-hidden"    name="site_timezone" value="<?php echo $h($siteTimezone); ?>">
-
     <!-- ══════════════════ GENERAL ══════════════════ -->
     <div class="ps-panel active" id="tab-general">
       <div class="ps-grid">
@@ -737,36 +715,99 @@ html[data-bs-theme="light"],html[data-theme="light"] {
           </div>
         </div>
 
+        <!-- Maintenance Mode -->
+        <div class="ps-card">
+          <div class="ps-card-head">
+            <div class="ps-card-icon"><i class="bi bi-wrench-adjustable"></i></div>
+            <div><h2>Maintenance Mode</h2><p>Put your site in maintenance mode when needed.</p></div>
+          </div>
+          <div class="ps-switch-row">
+            <div><div class="ps-switch-label">Maintenance Mode</div></div>
+            <label class="ps-toggle"><input type="checkbox" name="maintenance_enabled" value="1"<?php echo $maintenanceEnabled ? ' checked' : ''; ?>><span class="ps-toggle-track"></span></label>
+          </div>
+          <hr class="ps-divider">
+          <div class="ps-mb">
+            <label class="ps-label" for="maintenance_message">Message (shown to visitors)</label>
+            <textarea class="ps-textarea" id="maintenance_message" name="maintenance_message" rows="3" maxlength="300" placeholder="We're currently updating VibeStream. Please check back soon!"><?php echo $h($maintenanceMessage); ?></textarea>
+          </div>
+          <div class="ps-row">
+            <div>
+              <label class="ps-label" for="maintenance_start">Scheduled Start</label>
+              <input class="ps-input" type="datetime-local" id="maintenance_start" name="maintenance_start" value="<?php echo $h($maintenanceStart); ?>">
+            </div>
+            <div>
+              <label class="ps-label" for="maintenance_end">Scheduled End</label>
+              <input class="ps-input" type="datetime-local" id="maintenance_end" name="maintenance_end" value="<?php echo $h($maintenanceEnd); ?>">
+            </div>
+          </div>
+          <div class="ps-hint">Leave both empty to skip scheduling. Time zone: <?php echo $h($siteTimezone); ?>.</div>
+        </div>
+
         <!-- Appearance & Region -->
         <div class="ps-card">
           <div class="ps-card-head">
             <div class="ps-card-icon"><i class="bi bi-globe2"></i></div>
             <div><h2>Appearance &amp; Region</h2><p>Adjust the look and regional settings.</p></div>
           </div>
-          <div class="ps-row3">
-            <div>
-              <label class="ps-label" for="brand_color">Brand Color</label>
-              <input class="ps-input" type="color" id="brand_color" name="brand_color" value="<?php echo $h($brandColor); ?>" style="height:86px;padding:6px;cursor:pointer">
-              <div class="ps-hint" id="ps-color-hex" style="font-weight:700"><?php echo strtoupper($h($brandColor)); ?></div>
+
+          <!-- Brand Color -->
+          <div class="ps-mb">
+            <label class="ps-label" for="brand_color">Brand Color</label>
+            <div style="display:flex;align-items:center;gap:10px">
+              <input type="color" id="brand_color" name="brand_color" value="<?php echo $h($brandColor); ?>" style="width:48px;height:40px;padding:3px 4px;border:1px solid var(--vs-line2);border-radius:10px;background:var(--vs-card2);cursor:pointer;flex:0 0 auto">
+              <span id="ps-color-hex" style="font-size:.88rem;font-weight:700;color:var(--vs-text)"><?php echo strtoupper($h($brandColor)); ?></span>
             </div>
-            <div>
-              <label class="ps-label" for="ps-country-sel">Timezone</label>
-              <select class="ps-select" id="ps-country-sel" data-selected="<?php echo $h($selectedCountry); ?>"></select>
+          </div>
+
+          <!-- Timezone picker -->
+          <div class="ps-mb">
+            <label class="ps-label" for="ps-tz-search">Timezone</label>
+            <!-- hidden field that actually gets submitted -->
+            <input type="hidden" id="ps-timezone-hidden" name="site_timezone" value="<?php echo $h($siteTimezone); ?>">
+
+            <!-- search box -->
+            <div style="position:relative">
+              <div style="position:relative">
+                <i class="bi bi-search" style="position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--vs-muted);font-size:.85rem;pointer-events:none"></i>
+                <input class="ps-input" id="ps-tz-search" type="text" placeholder="Search country or city…" autocomplete="off"
+                       value="<?php echo $h($siteTimezone); ?>"
+                       style="padding-left:32px" aria-autocomplete="list" aria-controls="ps-tz-list" aria-expanded="false">
+              </div>
+              <!-- dropdown list -->
+              <div id="ps-tz-list" role="listbox" style="
+                display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:200;
+                background:var(--vs-card2);border:1px solid var(--vs-line);border-radius:12px;
+                max-height:260px;overflow-y:auto;box-shadow:0 12px 36px rgba(0,0,0,.55);
+                scrollbar-width:thin;scrollbar-color:var(--vs-red) transparent">
+              </div>
             </div>
+
+            <!-- live clock shown after a zone is chosen -->
+            <div id="ps-tz-clock" style="display:none;margin-top:10px;padding:12px 14px;border-radius:12px;border:1px solid var(--vs-line);background:rgba(255,38,49,.06);display:flex;align-items:center;gap:14px">
+              <i class="bi bi-clock-fill" style="color:var(--vs-red);font-size:1.3rem;flex:0 0 auto"></i>
+              <div>
+                <div id="ps-tz-time" style="font-size:1.2rem;font-weight:800;letter-spacing:.02em;font-variant-numeric:tabular-nums">--:--:-- --</div>
+                <div id="ps-tz-label" style="font-size:.78rem;color:var(--vs-muted);margin-top:2px"><?php echo $h($siteTimezone); ?></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Date Format + Site Date -->
+          <div class="ps-row">
             <div>
-              <label class="ps-label" for="site_fixed_date">Date Format</label>
+              <label class="ps-label" for="ps-date-format-sel">Date Format</label>
               <select class="ps-select" id="ps-date-format-sel">
                 <?php foreach ($dateFormats as $dfKey => $dfLabel): ?>
                   <option value="<?php echo $h($dfKey); ?>"<?php echo $dateFormat === $dfKey ? ' selected' : ''; ?>><?php echo $h($dfLabel); ?></option>
                 <?php endforeach; ?>
               </select>
             </div>
+            <div>
+              <label class="ps-label" for="site_fixed_date">Site Date</label>
+              <input class="ps-input" type="date" id="site_fixed_date" name="site_fixed_date" value="<?php echo $h($siteFixedDate); ?>" required>
+            </div>
           </div>
-          <div class="ps-mb" style="margin-top:12px">
-            <label class="ps-label" for="site_fixed_date">Site Date</label>
-            <input class="ps-input" type="date" id="site_fixed_date" name="site_fixed_date" value="<?php echo $h($siteFixedDate); ?>" required>
-            <div class="ps-hint">Used in place of today's date throughout the site.</div>
-          </div>
+          <div class="ps-hint" style="margin-top:5px">Site date is used in place of today's date throughout the site.</div>
         </div>
 
         <!-- Security -->
@@ -836,18 +877,15 @@ html[data-bs-theme="light"],html[data-theme="light"] {
           </div>
           <hr class="ps-divider">
           <div class="ps-row">
-            <div><label class="ps-label" for="brain_dizzy_start">Dizzy at</label><input class="ps-input" type="number" id="brain_dizzy_start" name="brain_dizzy_start" min="1" max="100000" value="<?php echo (int)$brainMeter['dizzy_start']; ?>" required></div>
-            <div><label class="ps-label" for="brain_dry_start">Drying at</label><input class="ps-input" type="number" id="brain_dry_start" name="brain_dry_start" min="2" max="100000" value="<?php echo (int)$brainMeter['dry_start']; ?>" required></div>
-            <div><label class="ps-label" for="brain_ash_start">Dust at</label><input class="ps-input" type="number" id="brain_ash_start" name="brain_ash_start" min="3" max="10000000" value="<?php echo (int)$brainMeter['ash_start']; ?>" required></div>
-            <div><label class="ps-label" for="brain_grave_start">Grave at</label><input class="ps-input" type="number" id="brain_grave_start" name="brain_grave_start" min="4" max="100000000" value="<?php echo (int)$brainMeter['grave_start']; ?>" required></div>
-            <div><label class="ps-label" for="brain_reset_hour">New day at (hour)</label><input class="ps-input" type="number" id="brain_reset_hour" name="brain_reset_hour" min="0" max="23" value="<?php echo (int)$brainMeter['reset_hour']; ?>" required></div>
-            <div><label class="ps-label" for="brain_heal_minutes">Break (minutes)</label><input class="ps-input" type="number" id="brain_heal_minutes" name="brain_heal_minutes" min="0" max="1440" value="<?php echo (int)$brainMeter['heal_minutes']; ?>" required></div>
-            <div>
-              <label class="ps-label" for="brain_heal_amount">Healing Amount</label>
-              <input class="ps-input" type="number" id="brain_heal_amount" name="brain_heal_amount" min="0" max="1000" step="1" value="<?php echo (int)$brainMeter['heal_amount']; ?>" required>
-              <div class="ps-hint">Whole number from 0 to 1000.</div>
-            </div>
+            <div><label class="ps-label" for="brain_dizzy_start">Dizzy at</label><input class="ps-input" type="number" id="brain_dizzy_start" name="brain_dizzy_start" min="1" max="100000" step="1" value="<?php echo (int)$brainMeter['dizzy_start']; ?>" required></div>
+            <div><label class="ps-label" for="brain_dry_start">Drying at</label><input class="ps-input" type="number" id="brain_dry_start" name="brain_dry_start" min="2" max="100000" step="1" value="<?php echo (int)$brainMeter['dry_start']; ?>" required></div>
+            <div><label class="ps-label" for="brain_ash_start">Dust at</label><input class="ps-input" type="number" id="brain_ash_start" name="brain_ash_start" min="3" max="10000000" step="1" value="<?php echo (int)$brainMeter['ash_start']; ?>" required></div>
+            <div><label class="ps-label" for="brain_grave_start">Grave at</label><input class="ps-input" type="number" id="brain_grave_start" name="brain_grave_start" min="4" max="100000000" step="1" value="<?php echo (int)$brainMeter['grave_start']; ?>" required></div>
+            <div><label class="ps-label" for="brain_reset_hour">New day at (hour)</label><input class="ps-input" type="number" id="brain_reset_hour" name="brain_reset_hour" min="0" max="23" step="1" value="<?php echo (int)$brainMeter['reset_hour']; ?>" required></div>
+            <div><label class="ps-label" for="brain_heal_minutes">Break (minutes)</label><input class="ps-input" type="number" id="brain_heal_minutes" name="brain_heal_minutes" min="0" max="1440" step="1" value="<?php echo (int)$brainMeter['heal_minutes']; ?>" required></div>
+            <div><label class="ps-label" for="brain_heal_amount">Healed per break</label><input class="ps-input" type="number" id="brain_heal_amount" name="brain_heal_amount" min="0" max="1000" step="1" value="<?php echo (int)$brainMeter['heal_amount']; ?>" required></div>
           </div>
+          <div class="ps-hint">Set break or healed amount to 0 to turn healing off.</div>
         </div>
 
       </div>
@@ -1058,21 +1096,26 @@ html[data-bs-theme="light"],html[data-theme="light"] {
             <div class="ps-card-icon"><i class="bi bi-shield-lock-fill"></i></div>
             <div><h2>Admin Security</h2><p>Brute-force and session protection.</p></div>
           </div>
-          <div class="ps-row3">
+          <div class="ps-row3" style="margin-bottom:12px">
             <div>
-              <label class="ps-label" for="ps-login-attempts">Failed Sign-ins</label>
-              <input class="ps-input" type="number" id="ps-login-attempts" name="login_max_attempts" min="3" max="20" value="<?php echo (int)$loginMaxAttempts; ?>" required>
-              <div class="ps-hint">Before lockout (3–20)</div>
+              <div class="ps-label">Failed Sign-ins</div>
+              <div style="font-size:1.3rem;font-weight:800;color:var(--vs-text)"><?php echo (int)$loginMaxAttempts; ?></div>
+              <div class="ps-hint">Before lockout</div>
             </div>
             <div>
-              <label class="ps-label" for="ps-lockout-min">Lockout (min)</label>
-              <input class="ps-input" type="number" id="ps-lockout-min" name="login_lockout_minutes" min="1" max="1440" value="<?php echo (int)$loginLockoutMinutes; ?>" required>
+              <div class="ps-label">Lockout</div>
+              <div style="font-size:1.3rem;font-weight:800;color:var(--vs-text)"><?php echo (int)$loginLockoutMinutes < 60 ? (int)$loginLockoutMinutes . ' min' : ((int)$loginLockoutMinutes/60) . ' hr'; ?></div>
+              <div class="ps-hint">Duration</div>
             </div>
             <div>
-              <label class="ps-label" for="ps-session-min">Session (min)</label>
-              <input class="ps-input" type="number" id="ps-session-min" name="admin_session_minutes" min="5" max="1440" value="<?php echo (int)$adminSessionMinutes; ?>" required>
+              <div class="ps-label">Session</div>
+              <div style="font-size:1.3rem;font-weight:800;color:var(--vs-text)"><?php echo (int)$adminSessionMinutes < 60 ? (int)$adminSessionMinutes . ' min' : ((int)$adminSessionMinutes >= 1440 ? (int)$adminSessionMinutes/1440 . ' day' : (int)$adminSessionMinutes/60 . ' hr'); ?></div>
+              <div class="ps-hint">Inactivity timeout</div>
             </div>
           </div>
+          <button type="button" class="ps-btn ps-btn-outline ps-btn-sm" onclick="document.querySelector('[data-tab=general]').click();setTimeout(function(){document.getElementById('login_max_attempts').scrollIntoView({behavior:'smooth',block:'center'})},200)">
+            <i class="bi bi-pencil-fill"></i>Edit in General tab
+          </button>
         </div>
 
         <div class="ps-card">
@@ -1173,27 +1216,337 @@ html[data-bs-theme="light"],html[data-theme="light"] {
 
 <script>
 (function () {
-  /* ---- country → timezone ---- */
-  var countryZones = <?php echo $countryZonesJson; ?>;
-  var countrySelect = document.getElementById('ps-country-sel');
-  var tzHidden = document.getElementById('ps-timezone-hidden');
-  if (countrySelect && tzHidden) {
-    var names; try { names = new Intl.DisplayNames(['en'], {type:'region'}); } catch(e) {}
-    Object.keys(countryZones).sort(function(a,b){
-      var la = a==='ZZ'?'zzz':(names&&names.of(a)||a);
-      var lb = b==='ZZ'?'zzz':(names&&names.of(b)||b);
-      return la.localeCompare(lb);
-    }).forEach(function(code) {
-      var o = document.createElement('option');
-      o.value = code;
-      o.textContent = code==='ZZ' ? 'Other / UTC' : ((names&&names.of(code))||code);
-      countrySelect.appendChild(o);
+  /* ================================================================
+     TIMEZONE PICKER  –  searchable list of every IANA zone,
+     grouped by region, with a live clock on selection
+  ================================================================ */
+  (function() {
+    var tzSearch  = document.getElementById('ps-tz-search');
+    var tzList    = document.getElementById('ps-tz-list');
+    var tzHidden  = document.getElementById('ps-timezone-hidden');
+    var tzClock   = document.getElementById('ps-tz-clock');
+    var tzTime    = document.getElementById('ps-tz-time');
+    var tzLabel   = document.getElementById('ps-tz-label');
+    if (!tzSearch || !tzList || !tzHidden) return;
+
+    /* ---- build the full IANA zone list ---- */
+    var allZones = [];
+    try {
+      // Intl.supportedValuesOf is available in all modern browsers
+      allZones = Intl.supportedValuesOf('timeZone');
+    } catch(e) {
+      // Fallback: a broad hand-picked list covering every region
+      allZones = [
+        'Africa/Abidjan','Africa/Accra','Africa/Addis_Ababa','Africa/Algiers','Africa/Asmara',
+        'Africa/Bamako','Africa/Bangui','Africa/Banjul','Africa/Bissau','Africa/Blantyre',
+        'Africa/Brazzaville','Africa/Bujumbura','Africa/Cairo','Africa/Casablanca','Africa/Ceuta',
+        'Africa/Conakry','Africa/Dakar','Africa/Dar_es_Salaam','Africa/Djibouti','Africa/Douala',
+        'Africa/El_Aaiun','Africa/Freetown','Africa/Gaborone','Africa/Harare','Africa/Johannesburg',
+        'Africa/Juba','Africa/Kampala','Africa/Khartoum','Africa/Kigali','Africa/Kinshasa',
+        'Africa/Lagos','Africa/Libreville','Africa/Lome','Africa/Luanda','Africa/Lubumbashi',
+        'Africa/Lusaka','Africa/Malabo','Africa/Maputo','Africa/Maseru','Africa/Mbabane',
+        'Africa/Mogadishu','Africa/Monrovia','Africa/Nairobi','Africa/Ndjamena','Africa/Niamey',
+        'Africa/Nouakchott','Africa/Ouagadougou','Africa/Porto-Novo','Africa/Sao_Tome','Africa/Tripoli',
+        'Africa/Tunis','Africa/Windhoek',
+        'America/Adak','America/Anchorage','America/Anguilla','America/Antigua','America/Araguaina',
+        'America/Argentina/Buenos_Aires','America/Argentina/Catamarca','America/Argentina/Cordoba',
+        'America/Argentina/Jujuy','America/Argentina/La_Rioja','America/Argentina/Mendoza',
+        'America/Argentina/Rio_Gallegos','America/Argentina/Salta','America/Argentina/San_Juan',
+        'America/Argentina/San_Luis','America/Argentina/Tucuman','America/Argentina/Ushuaia',
+        'America/Aruba','America/Asuncion','America/Atikokan','America/Bahia','America/Bahia_Banderas',
+        'America/Barbados','America/Belem','America/Belize','America/Blanc-Sablon','America/Boa_Vista',
+        'America/Bogota','America/Boise','America/Cambridge_Bay','America/Campo_Grande','America/Cancun',
+        'America/Caracas','America/Cayenne','America/Cayman','America/Chicago','America/Chihuahua',
+        'America/Costa_Rica','America/Creston','America/Cuiaba','America/Curacao','America/Danmarkshavn',
+        'America/Dawson','America/Dawson_Creek','America/Denver','America/Detroit','America/Dominica',
+        'America/Edmonton','America/Eirunepe','America/El_Salvador','America/Fortaleza','America/Glace_Bay',
+        'America/Godthab','America/Goose_Bay','America/Grand_Turk','America/Grenada','America/Guadeloupe',
+        'America/Guatemala','America/Guayaquil','America/Guyana','America/Halifax','America/Havana',
+        'America/Hermosillo','America/Indiana/Indianapolis','America/Indiana/Knox','America/Indiana/Marengo',
+        'America/Indiana/Petersburg','America/Indiana/Tell_City','America/Indiana/Vevay',
+        'America/Indiana/Vincennes','America/Indiana/Winamac','America/Inuvik','America/Iqaluit',
+        'America/Jamaica','America/Juneau','America/Kentucky/Louisville','America/Kentucky/Monticello',
+        'America/Kralendijk','America/La_Paz','America/Lima','America/Los_Angeles','America/Lower_Princes',
+        'America/Maceio','America/Managua','America/Manaus','America/Marigot','America/Martinique',
+        'America/Matamoros','America/Mazatlan','America/Menominee','America/Merida','America/Metlakatla',
+        'America/Mexico_City','America/Miquelon','America/Moncton','America/Monterrey','America/Montevideo',
+        'America/Montserrat','America/Nassau','America/New_York','America/Nipigon','America/Nome',
+        'America/Noronha','America/North_Dakota/Beulah','America/North_Dakota/Center',
+        'America/North_Dakota/New_Salem','America/Ojinaga','America/Panama','America/Pangnirtung',
+        'America/Paramaribo','America/Phoenix','America/Port-au-Prince','America/Port_of_Spain',
+        'America/Porto_Velho','America/Puerto_Rico','America/Rainy_River','America/Rankin_Inlet',
+        'America/Recife','America/Regina','America/Resolute','America/Rio_Branco','America/Santa_Isabel',
+        'America/Santarem','America/Santiago','America/Santo_Domingo','America/Sao_Paulo',
+        'America/Scoresbysund','America/Sitka','America/St_Barthelemy','America/St_Johns',
+        'America/St_Kitts','America/St_Lucia','America/St_Thomas','America/St_Vincent',
+        'America/Swift_Current','America/Tegucigalpa','America/Thule','America/Thunder_Bay',
+        'America/Tijuana','America/Toronto','America/Tortola','America/Vancouver','America/Whitehorse',
+        'America/Winnipeg','America/Yakutat','America/Yellowknife',
+        'Antarctica/Casey','Antarctica/Davis','Antarctica/DumontDUrville','Antarctica/Macquarie',
+        'Antarctica/Mawson','Antarctica/McMurdo','Antarctica/Palmer','Antarctica/Rothera',
+        'Antarctica/Syowa','Antarctica/Troll','Antarctica/Vostok',
+        'Arctic/Longyearbyen',
+        'Asia/Aden','Asia/Almaty','Asia/Amman','Asia/Anadyr','Asia/Aqtau','Asia/Aqtobe',
+        'Asia/Ashgabat','Asia/Baghdad','Asia/Bahrain','Asia/Baku','Asia/Bangkok','Asia/Beirut',
+        'Asia/Bishkek','Asia/Brunei','Asia/Choibalsan','Asia/Chongqing','Asia/Colombo',
+        'Asia/Damascus','Asia/Dhaka','Asia/Dili','Asia/Dubai','Asia/Dushanbe','Asia/Gaza',
+        'Asia/Harbin','Asia/Hebron','Asia/Ho_Chi_Minh','Asia/Hong_Kong','Asia/Hovd','Asia/Irkutsk',
+        'Asia/Jakarta','Asia/Jayapura','Asia/Jerusalem','Asia/Kabul','Asia/Kamchatka','Asia/Karachi',
+        'Asia/Kashgar','Asia/Kathmandu','Asia/Khandyga','Asia/Kolkata','Asia/Krasnoyarsk',
+        'Asia/Kuala_Lumpur','Asia/Kuching','Asia/Kuwait','Asia/Macau','Asia/Magadan','Asia/Makassar',
+        'Asia/Manila','Asia/Muscat','Asia/Nicosia','Asia/Novokuznetsk','Asia/Novosibirsk','Asia/Omsk',
+        'Asia/Oral','Asia/Phnom_Penh','Asia/Pontianak','Asia/Pyongyang','Asia/Qatar','Asia/Qyzylorda',
+        'Asia/Rangoon','Asia/Riyadh','Asia/Sakhalin','Asia/Samarkand','Asia/Seoul','Asia/Shanghai',
+        'Asia/Singapore','Asia/Taipei','Asia/Tashkent','Asia/Tbilisi','Asia/Tehran','Asia/Thimphu',
+        'Asia/Tokyo','Asia/Ulaanbaatar','Asia/Urumqi','Asia/Ust-Nera','Asia/Vientiane',
+        'Asia/Vladivostok','Asia/Yakutsk','Asia/Yekaterinburg','Asia/Yerevan',
+        'Atlantic/Azores','Atlantic/Bermuda','Atlantic/Canary','Atlantic/Cape_Verde',
+        'Atlantic/Faroe','Atlantic/Madeira','Atlantic/Reykjavik','Atlantic/South_Georgia',
+        'Atlantic/St_Helena','Atlantic/Stanley',
+        'Australia/Adelaide','Australia/Brisbane','Australia/Broken_Hill','Australia/Currie',
+        'Australia/Darwin','Australia/Eucla','Australia/Hobart','Australia/Lindeman',
+        'Australia/Lord_Howe','Australia/Melbourne','Australia/Perth','Australia/Sydney',
+        'Europe/Amsterdam','Europe/Andorra','Europe/Athens','Europe/Belgrade','Europe/Berlin',
+        'Europe/Bratislava','Europe/Brussels','Europe/Bucharest','Europe/Budapest','Europe/Busingen',
+        'Europe/Chisinau','Europe/Copenhagen','Europe/Dublin','Europe/Gibraltar','Europe/Guernsey',
+        'Europe/Helsinki','Europe/Isle_of_Man','Europe/Istanbul','Europe/Jersey','Europe/Kaliningrad',
+        'Europe/Kiev','Europe/Lisbon','Europe/Ljubljana','Europe/London','Europe/Luxembourg',
+        'Europe/Madrid','Europe/Malta','Europe/Mariehamn','Europe/Minsk','Europe/Monaco',
+        'Europe/Moscow','Europe/Nicosia','Europe/Oslo','Europe/Paris','Europe/Podgorica',
+        'Europe/Prague','Europe/Riga','Europe/Rome','Europe/Samara','Europe/San_Marino',
+        'Europe/Sarajevo','Europe/Simferopol','Europe/Skopje','Europe/Sofia','Europe/Stockholm',
+        'Europe/Tallinn','Europe/Tirane','Europe/Uzhgorod','Europe/Vaduz','Europe/Vatican',
+        'Europe/Vienna','Europe/Vilnius','Europe/Volgograd','Europe/Warsaw','Europe/Zagreb',
+        'Europe/Zaporozhye','Europe/Zurich',
+        'Indian/Antananarivo','Indian/Chagos','Indian/Christmas','Indian/Cocos','Indian/Comoro',
+        'Indian/Kerguelen','Indian/Mahe','Indian/Maldives','Indian/Mauritius','Indian/Mayotte',
+        'Indian/Reunion',
+        'Pacific/Apia','Pacific/Auckland','Pacific/Chatham','Pacific/Chuuk','Pacific/Easter',
+        'Pacific/Efate','Pacific/Enderbury','Pacific/Fakaofo','Pacific/Fiji','Pacific/Funafuti',
+        'Pacific/Galapagos','Pacific/Gambier','Pacific/Guadalcanal','Pacific/Guam','Pacific/Honolulu',
+        'Pacific/Johnston','Pacific/Kiritimati','Pacific/Kosrae','Pacific/Kwajalein','Pacific/Majuro',
+        'Pacific/Marquesas','Pacific/Midway','Pacific/Nauru','Pacific/Niue','Pacific/Norfolk',
+        'Pacific/Noumea','Pacific/Pago_Pago','Pacific/Palau','Pacific/Pitcairn','Pacific/Pohnpei',
+        'Pacific/Port_Moresby','Pacific/Rarotonga','Pacific/Saipan','Pacific/Tahiti','Pacific/Tarawa',
+        'Pacific/Tongatapu','Pacific/Wake','Pacific/Wallis',
+        'UTC'
+      ];
+    }
+
+    /* group zones by their region (part before the first '/') */
+    var grouped = {};
+    allZones.forEach(function(tz) {
+      var slash = tz.indexOf('/');
+      var region = slash === -1 ? 'Other' : tz.slice(0, slash);
+      if (!grouped[region]) grouped[region] = [];
+      grouped[region].push(tz);
     });
-    countrySelect.value = countrySelect.getAttribute('data-selected') || '';
-    countrySelect.addEventListener('change', function() {
-      tzHidden.value = countryZones[countrySelect.value] || 'UTC';
+
+    /* build a flat list of {zone, label, search} for fast filtering */
+    var flatList = [];
+    Object.keys(grouped).sort().forEach(function(region) {
+      grouped[region].sort().forEach(function(tz) {
+        /* "Asia/Karachi" → display "Karachi" with region label "Asia" */
+        var slash = tz.indexOf('/');
+        var city  = slash === -1 ? tz : tz.slice(slash + 1).replace(/_/g, ' ');
+        flatList.push({
+          zone:   tz,
+          city:   city,
+          region: region,
+          search: (city + ' ' + region + ' ' + tz).toLowerCase()
+        });
+      });
     });
-  }
+
+    /* ---- DOM helpers ---- */
+    var currentTz   = tzHidden.value || 'UTC';
+    var clockTimer  = null;
+    var highlightIdx = -1;
+    var visibleItems = [];
+
+    function formatTime(tz) {
+      try {
+        return new Intl.DateTimeFormat('en-US', {
+          timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+        }).format(new Date());
+      } catch(e) { return '--:--:-- --'; }
+    }
+
+    function startClock(tz) {
+      if (clockTimer) clearInterval(clockTimer);
+      tzClock.style.display = 'flex';
+      tzLabel.textContent = tz;
+      tzTime.textContent  = formatTime(tz);
+      clockTimer = setInterval(function() {
+        tzTime.textContent = formatTime(tz);
+      }, 1000);
+    }
+
+    function selectZone(tz) {
+      currentTz = tz;
+      tzHidden.value  = tz;
+      tzSearch.value  = tz;
+      tzSearch.setAttribute('aria-expanded', 'false');
+      tzList.style.display = 'none';
+      highlightIdx = -1;
+      startClock(tz);
+      /* mark form dirty */
+      tzSearch.dispatchEvent(new Event('change', {bubbles:true}));
+    }
+
+    /* if a zone is already saved, start the clock immediately */
+    if (currentTz && currentTz !== '') startClock(currentTz);
+
+    /* ---- render filtered list ---- */
+    function renderList(query) {
+      var q = query.trim().toLowerCase();
+      visibleItems = q === ''
+        ? flatList
+        : flatList.filter(function(item) { return item.search.indexOf(q) !== -1; });
+
+      tzList.innerHTML = '';
+      highlightIdx = -1;
+
+      if (visibleItems.length === 0) {
+        var empty = document.createElement('div');
+        empty.style.cssText = 'padding:14px 16px;color:var(--vs-muted);font-size:.85rem;text-align:center';
+        empty.textContent = 'No timezone matches "' + query + '"';
+        tzList.appendChild(empty);
+        return;
+      }
+
+      /* group header tracking */
+      var lastRegion = '';
+      var frag = document.createDocumentFragment();
+
+      visibleItems.forEach(function(item, idx) {
+        /* region header */
+        if (q === '' && item.region !== lastRegion) {
+          lastRegion = item.region;
+          var hdr = document.createElement('div');
+          hdr.style.cssText = 'padding:7px 14px 4px;font-size:.7rem;font-weight:800;text-transform:uppercase;letter-spacing:.1em;color:var(--vs-red);background:rgba(255,38,49,.06);position:sticky;top:0;z-index:1';
+          hdr.textContent = item.region;
+          frag.appendChild(hdr);
+        }
+
+        var row = document.createElement('div');
+        row.setAttribute('role', 'option');
+        row.setAttribute('data-idx', idx);
+        row.setAttribute('aria-selected', item.zone === currentTz ? 'true' : 'false');
+        row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 14px;cursor:pointer;font-size:.875rem;border-left:2px solid transparent;transition:.12s';
+        if (item.zone === currentTz) {
+          row.style.background = 'rgba(255,38,49,.1)';
+          row.style.borderLeftColor = 'var(--vs-red)';
+          row.style.color = '#fff';
+        }
+
+        var left = document.createElement('div');
+        left.style.cssText = 'display:flex;align-items:center;gap:9px;min-width:0';
+
+        var icon = document.createElement('i');
+        icon.className = 'bi bi-geo-alt';
+        icon.style.cssText = 'color:var(--vs-muted);font-size:.85rem;flex:0 0 auto';
+        left.appendChild(icon);
+
+        var citySpan = document.createElement('span');
+        citySpan.style.cssText = 'font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+        citySpan.textContent = item.city;
+        left.appendChild(citySpan);
+
+        row.appendChild(left);
+
+        /* live offset badge */
+        var badge = document.createElement('span');
+        badge.style.cssText = 'flex:0 0 auto;font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.07);color:var(--vs-muted);font-variant-numeric:tabular-nums';
+        try {
+          var parts = new Intl.DateTimeFormat('en-US',{timeZone:item.zone,timeZoneName:'short'}).formatToParts(new Date());
+          var tzAbbr = (parts.find(function(p){ return p.type==='timeZoneName'; })||{}).value || '';
+          badge.textContent = tzAbbr;
+        } catch(e) { badge.textContent = ''; }
+        row.appendChild(badge);
+
+        row.addEventListener('mouseenter', function() {
+          highlightIdx = idx;
+          applyHighlight();
+        });
+        row.addEventListener('click', function() {
+          selectZone(item.zone);
+        });
+
+        frag.appendChild(row);
+      });
+
+      tzList.appendChild(frag);
+
+      /* scroll to selected */
+      var selectedRow = tzList.querySelector('[aria-selected="true"]');
+      if (selectedRow) setTimeout(function(){ selectedRow.scrollIntoView({block:'nearest'}); }, 0);
+    }
+
+    function applyHighlight() {
+      var rows = tzList.querySelectorAll('[data-idx]');
+      rows.forEach(function(r) {
+        var idx = parseInt(r.getAttribute('data-idx'), 10);
+        var isSelected = visibleItems[idx] && visibleItems[idx].zone === currentTz;
+        r.style.background = idx === highlightIdx ? 'rgba(255,38,49,.18)' : (isSelected ? 'rgba(255,38,49,.1)' : '');
+        r.style.borderLeftColor = (idx === highlightIdx || isSelected) ? 'var(--vs-red)' : 'transparent';
+        r.style.color = (idx === highlightIdx || isSelected) ? '#fff' : '';
+      });
+    }
+
+    function openList() {
+      renderList(tzSearch.value);
+      tzList.style.display = 'block';
+      tzSearch.setAttribute('aria-expanded', 'true');
+    }
+
+    function closeList() {
+      tzList.style.display = 'none';
+      tzSearch.setAttribute('aria-expanded', 'false');
+      /* restore display value to current zone */
+      tzSearch.value = currentTz;
+    }
+
+    /* ---- events ---- */
+    tzSearch.addEventListener('focus', function() { openList(); });
+    tzSearch.addEventListener('input', function() {
+      openList();
+    });
+
+    /* keyboard nav */
+    tzSearch.addEventListener('keydown', function(e) {
+      var rows = tzList.querySelectorAll('[data-idx]');
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        highlightIdx = Math.min(highlightIdx + 1, visibleItems.length - 1);
+        applyHighlight();
+        var r = tzList.querySelector('[data-idx="'+highlightIdx+'"]');
+        if (r) r.scrollIntoView({block:'nearest'});
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        highlightIdx = Math.max(highlightIdx - 1, 0);
+        applyHighlight();
+        var r2 = tzList.querySelector('[data-idx="'+highlightIdx+'"]');
+        if (r2) r2.scrollIntoView({block:'nearest'});
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (highlightIdx >= 0 && visibleItems[highlightIdx]) {
+          selectZone(visibleItems[highlightIdx].zone);
+        }
+      } else if (e.key === 'Escape') {
+        closeList();
+        tzSearch.blur();
+      }
+    });
+
+    /* close on outside click */
+    document.addEventListener('mousedown', function(e) {
+      if (!tzSearch.contains(e.target) && !tzList.contains(e.target)) {
+        closeList();
+      }
+    });
+
+  })(); /* end timezone picker IIFE */
 
   /* ---- date format select ---- */
   var dfSel = document.getElementById('ps-date-format-sel');

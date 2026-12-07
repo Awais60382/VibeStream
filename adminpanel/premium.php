@@ -16,6 +16,23 @@ require_once __DIR__ . '/../avatar.php';
 require_once __DIR__ . '/../premium-store.php';
 require_once __DIR__ . '/../site-branding.php';
 require_once __DIR__ . '/owner-guard.php';
+
+if (!isset($pdo) || !($pdo instanceof PDO)) {
+    http_response_code(500);
+    exit('Owner access could not be verified.');
+}
+try {
+    $isPremiumOwner = vs_is_owner($pdo);
+} catch (Throwable $error) {
+    error_log('Premium page owner check failed: ' . $error->getMessage());
+    http_response_code(500);
+    exit('Owner access could not be verified.');
+}
+if (!$isPremiumOwner) {
+    http_response_code(403);
+    exit('This page is available to the site owner only.');
+}
+
 require_once __DIR__ . '/admin-activity-store.php';
 
 if (empty($_SESSION['premium_csrf'])) {
@@ -24,7 +41,8 @@ if (empty($_SESSION['premium_csrf'])) {
 $csrf = $_SESSION['premium_csrf'];
 $hasDb = isset($pdo) && $pdo instanceof PDO;
 $premiumActor = trim((string)($_SESSION['username'] ?? $_SESSION['AdminSession'] ?? ''));
-$ceoCannotRevokeOthers = $hasDb && !vs_is_owner($pdo) && vs_premium_is_ceo_account($premiumActor);
+$premiumPayInfo = vs_premium_pay_info();
+$ceoCannotRevokeOthers = $hasDb && !$isPremiumOwner && vs_premium_is_ceo_account($premiumActor);
 $dbError = '';
 $members = [];
 $requests = [];
@@ -40,6 +58,59 @@ if ($hasDb) {
                 exit;
             }
             $act = (string)($_POST['action'] ?? '');
+
+            if ($act === 'save_pay_info') {
+                if (!$isPremiumOwner) {
+                    header('Location: premium.php?msg=owner_only');
+                    exit;
+                }
+                $lines = array_values(array_filter(
+                    array_map('trim', explode("\n", str_replace("\r", '', (string)($_POST['pay_info'] ?? '')))),
+                    static function ($line) { return $line !== ''; }
+                ));
+                $tooLong = false;
+                foreach ($lines as $line) {
+                    if (mb_strlen($line, 'UTF-8') > 200) {
+                        $tooLong = true;
+                        break;
+                    }
+                }
+                if (count($lines) > 6 || $tooLong) {
+                    header('Location: premium.php?msg=pay_info_invalid');
+                    exit;
+                }
+                if (vs_premium_save_pay_info($lines)) {
+                    vs_admin_log($pdo, 'premium', 'Updated Premium checkout payment details');
+                    header('Location: premium.php?msg=pay_info_saved');
+                } else {
+                    header('Location: premium.php?msg=pay_info_failed');
+                }
+                exit;
+            }
+
+            if ($act === 'update_txn') {
+                if (!$isPremiumOwner) {
+                    header('Location: premium.php?msg=owner_only');
+                    exit;
+                }
+                $requestId = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT);
+                $error = vs_premium_request_update_admin(
+                    $pdo,
+                    $requestId === false ? 0 : (int)$requestId,
+                    (string)($_POST['txn_ref'] ?? '')
+                );
+                if ($error === null) {
+                    vs_admin_log($pdo, 'premium', 'Updated transaction ID for Premium payment request #' . (int)$requestId);
+                    header('Location: premium.php?msg=txn_updated');
+                } elseif ($error === 'That transaction ID has already been used.') {
+                    header('Location: premium.php?msg=txn_used');
+                } elseif (strpos($error, 'between 4 and 100 characters') !== false) {
+                    header('Location: premium.php?msg=txn_invalid');
+                } else {
+                    header('Location: premium.php?msg=txn_handled');
+                }
+                exit;
+            }
 
             // Approve or reject a payment request
             if ($act === 'approve' || $act === 'reject') {
@@ -108,9 +179,14 @@ foreach ($requests as $r) {
     }
 }
 
-// Everyone who can get Premium, including admins and the owner.
+// Browseable accounts, excluding the site owner from the user list.
 $people = [];
-$peopleCount = ['all' => 0, 'has' => 0, 'not' => 0, 'admins' => 0, 'ceos' => 0, 'owners' => 0];
+$peopleCount = ['all' => 0, 'has' => 0, 'not' => 0, 'admins' => 0, 'ceos' => 0];
+$ownerUsernames = [];
+$sessionUsername = trim((string)($_SESSION['username'] ?? ''));
+if ($sessionUsername !== '') {
+    $ownerUsernames[mb_strtolower($sessionUsername)] = true;
+}
 if ($hasDb && $dbError === '') {
     try {
         $uc = vs_cols($pdo, 'users');
@@ -146,11 +222,14 @@ if ($hasDb && $dbError === '') {
                 if (!empty($premState[$k]))            { $state = 'active'; }
                 elseif (array_key_exists($k, $premState)) { $state = 'ended'; }
                 else                                   { $state = 'none'; }
+                if ($isOwner || isset($ownerUsernames[$k])) {
+                    $ownerUsernames[$k] = true;
+                    continue;
+                }
                 $people[] = ['name' => $nm, 'email' => $em, 'state' => $state, 'is_admin' => $isAdmin, 'role' => $roleLabel, 'role_filter' => $roleFilter];
                 $peopleCount['all']++;
                 if ($isAdmin) { $peopleCount['admins']++; }
                 if ($roleFilter === 'ceo') { $peopleCount['ceos']++; }
-                if ($roleFilter === 'owner') { $peopleCount['owners']++; }
                 if ($state === 'active') { $peopleCount['has']++; } else { $peopleCount['not']++; }
             }
         }
@@ -158,6 +237,15 @@ if ($hasDb && $dbError === '') {
         error_log('premium people list failed: ' . $e->getMessage());
     }
 }
+
+$displayMembers = array_values(array_filter($members, function ($member) use ($ownerUsernames) {
+    $username = mb_strtolower(trim((string)($member['username'] ?? '')));
+    return !isset($ownerUsernames[$username]);
+}));
+$displayRequests = array_values(array_filter($requests, function ($request) use ($ownerUsernames) {
+    $username = mb_strtolower(trim((string)($request['username'] ?? '')));
+    return !isset($ownerUsernames[$username]);
+}));
 
 if (($_GET['download'] ?? '') === 'csv') {
     header('Content-Type: text/csv; charset=utf-8');
@@ -209,6 +297,14 @@ $msgs = [
     'failed'   => 'Could not grant Premium. Check the username and plan.',
     'expired'  => 'Session expired. Try again.',
     'ceo_restricted' => "The CEO cannot cancel another user's Premium plan.",
+    'owner_only' => 'Only the site owner can change checkout payment details or transaction IDs.',
+    'pay_info_saved' => 'Checkout payment details updated.',
+    'pay_info_invalid' => 'Use no more than 6 payment methods, with each line 200 characters or fewer.',
+    'pay_info_failed' => 'Could not save payment details. Check write permissions for the backups folder.',
+    'txn_updated' => 'Transaction ID updated.',
+    'txn_used' => 'That transaction ID has already been used.',
+    'txn_invalid' => 'Enter a transaction ID between 4 and 100 characters.',
+    'txn_handled' => 'That payment request could not be updated.',
 ];
 $flash = $msgs[$_GET['msg'] ?? ''] ?? '';
 
@@ -267,6 +363,7 @@ include "header.php";
 .pa-mu{color:var(--mu)}
 .pa-who{display:flex;align-items:center;gap:10px;font-weight:600}
 .pa-who img{width:34px;height:34px;border-radius:50%;object-fit:cover}
+.pa-request-actions{display:flex;justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap}
 .pa-crown{color:#f5b013;margin-right:6px}
 .pa-pill{display:inline-block;padding:3px 11px;border-radius:7px;border:1px solid;font-size:12.5px;font-weight:700;white-space:nowrap}
 .pa-pill.warn{color:#ffb020;border-color:#e69a12;background:rgba(245,176,19,.14)}
@@ -284,10 +381,60 @@ select.pa-in{padding-right:10px}
 .pa-chips button{border:1px solid var(--ln);border-radius:999px;min-height:34px;padding:0 14px}
 .pa-seg button.on,.pa-chips button.on{background:var(--g);color:#fff;border-color:transparent}
 .pa-give{display:flex;gap:8px;flex-wrap:wrap}
+.pa-pay-settings{display:grid;gap:10px;padding:0 18px 18px}
+.pa-pay-settings label{font-size:13px;font-weight:700}
+.pa-pay-settings textarea.pa-in{width:100%;min-height:120px;padding:10px 12px;line-height:1.45;resize:vertical}
+.pa-pay-help{margin:0;color:var(--mu);font-size:12px;line-height:1.5}
+.pa-pay-actions{display:flex;justify-content:flex-end}
 .pa-bar2{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:0 18px 8px}
 .pa-empty{padding:26px;text-align:center;color:var(--mu)}
 @media(max-width:1100px){.pa-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.pa-stats{grid-template-columns:1fr}.pa-gem{display:none}}
+
+.pa-page,:is(html[data-theme=light],html[data-bs-theme=light]) .pa-page{--c:linear-gradient(145deg,#121212,#090909);--ln:rgba(255,40,52,.38);--tx:#f5f5f5;--mu:#aaa;--in:#0d0d0f;--hd:rgba(229,9,20,.14);--g:linear-gradient(100deg,#ff303c,#a90812);color:var(--tx);background:radial-gradient(900px 460px at 90% 0,rgba(170,0,14,.12),transparent 70%),#080808}
+.pa-page .pa-hero{border-color:rgba(255,40,52,.62);background:radial-gradient(ellipse at 92% 20%,rgba(255,25,40,.28),transparent 38%),linear-gradient(110deg,#150506,#080808 58%,#160507);box-shadow:0 0 28px -12px rgba(255,25,40,.68),inset 0 0 36px -24px #ff1d2d}
+.pa-page .pa-gem{filter:drop-shadow(0 0 22px rgba(255,35,48,.7))}
+.pa-page .pa-hero h1{font-style:normal}
+.pa-page .pa-hero h1 span{background:none;color:#ff303c;-webkit-text-fill-color:#ff303c}
+.pa-page .pa-hero p{color:#d2c8c9}
+.pa-page .pa-badge{border-color:rgba(255,50,62,.55);background:rgba(229,9,20,.14);color:#ff737b}
+.pa-page .pa-btn:hover{border-color:#ff3948;color:#fff;box-shadow:0 0 14px rgba(255,30,42,.26)}
+.pa-page .pa-btn.pri{background:linear-gradient(110deg,#ff303c,#a90812);box-shadow:0 5px 16px -8px rgba(255,30,42,.7)}
+.pa-page .pa-btn.pri:hover{filter:brightness(1.12)}
+.pa-page .pa-btn.ok{background:linear-gradient(110deg,#16834a,#0d6338)}
+.pa-page .pa-btn.no{background:linear-gradient(110deg,#e32332,#a40b15)}
+.pa-page .pa-flash{border-color:var(--ln);background:rgba(229,9,20,.12)}
+.pa-page .pa-stats{gap:12px}
+.pa-page .pa-stat{border-color:rgba(255,40,52,.5);background:radial-gradient(ellipse at 90% 20%,rgba(255,30,42,.13),transparent 45%),linear-gradient(145deg,#171112,#090909);box-shadow:0 0 20px -12px rgba(255,30,42,.75),inset 0 0 20px -16px #ff202f}
+.pa-page .pa-ico{background:rgba(229,9,20,.16);color:#ff303c}
+.pa-page .pa-bar{background:rgba(255,255,255,.1)}
+.pa-page .pa-bar i{background:linear-gradient(90deg,#ff303c,#ff6871)}
+.pa-page .pa-card{border-color:rgba(255,40,52,.45);background:radial-gradient(ellipse at 100% 0,rgba(130,0,12,.1),transparent 48%),linear-gradient(145deg,#111,#090909);box-shadow:0 0 22px -15px rgba(255,30,42,.62)}
+.pa-page .pa-head>i{color:#ff303c;text-shadow:0 0 12px rgba(255,35,48,.5)}
+.pa-page .pa-head p{color:#bcb2b3}
+.pa-page .pa-tbl th{background:rgba(180,12,24,.24)}
+.pa-page .pa-tbl td{border-bottom-color:rgba(255,40,52,.24)}
+.pa-page .pa-tbl tbody tr:hover{background:rgba(255,30,42,.055)}
+.pa-page .pa-in{border-color:rgba(255,40,52,.36);background:#0b0b0d;color:#f5f5f5}
+.pa-page .pa-in:focus{border-color:#ff3948;box-shadow:0 0 0 3px rgba(255,45,58,.2)}
+.pa-page .pa-seg button.on,.pa-page .pa-chips button.on{background:linear-gradient(110deg,#ff303c,#a90812);color:#fff}
+.pa-page .pa-seg,.pa-page .pa-chips button{border-color:rgba(255,40,52,.36)}
+.pa-page .pa-pay-settings-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}
+.pa-page .pa-pay-settings textarea.pa-in{min-height:64px;padding:10px 12px;line-height:1.45;resize:vertical}
+.pa-page .pa-pay-settings-row .pa-btn{min-height:46px;padding:0 20px}
+.pa-page .pa-pay-actions{display:none}
+.pa-page .pa-pay-help{color:#bcb2b3}
+.pa-page .pa-status-filters{display:flex;gap:6px;flex-wrap:wrap}
+.pa-page .pa-status-filters button{min-height:32px;padding:0 12px;border:1px solid rgba(255,40,52,.34);border-radius:8px;background:#0b0b0d;color:#eee;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.pa-page .pa-status-filters button.on{border-color:#ff303c;background:linear-gradient(110deg,#ff303c,#a90812);color:#fff;box-shadow:0 0 12px -4px rgba(255,30,42,.7)}
+.pa-page .pa-bottom-grid{display:grid;grid-template-columns:minmax(0,2.35fr) minmax(280px,1fr);gap:16px;align-items:start;margin-top:16px}
+.pa-page .pa-bottom-grid>.pa-card{margin-top:0;min-width:0}
+.pa-page .pa-quick-give{display:grid;gap:11px;padding:0 18px 18px}
+.pa-page .pa-quick-give .pa-in,.pa-page .pa-quick-give .pa-btn{width:100%}
+.pa-page .pa-quick-give .pa-btn{min-height:44px}
+.pa-page .pa-browse-users{margin-top:16px}
+@media(max-width:1000px){.pa-page .pa-bottom-grid{grid-template-columns:1fr}}
+@media(max-width:640px){.pa-page .pa-pay-settings-row{grid-template-columns:1fr}.pa-page .pa-status-filters{width:100%}.pa-page .pa-status-filters button{flex:1;padding:0 8px}}
 </style>
 
 <?php
@@ -297,11 +444,11 @@ $paPct = function ($n, $d) { return (int)round(100 * min(1, max(0, $n / max(1, $
       <main class="dashboard-content">
         <div class="container-fluid px-3 px-lg-4 py-4 pa-page">
           <header class="pa-hero">
-            <svg class="pa-gem" viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="paG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9b6ff"/><stop offset="1" stop-color="#7b2fd6"/></linearGradient></defs><path d="M30 38h60l20 24-50 46L10 62z" fill="url(#paG)"/><path d="M10 62h100M42 38l-12 24 30 46 30-46-12-24M30 62l30-24 30 24" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="2"/><path d="M42 30l8-14 10 10 10-10 8 14z" fill="#ffc83d"/></svg>
+            <svg class="pa-gem" viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="paG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff08a"/><stop offset="1" stop-color="#ff9b00"/></linearGradient></defs><path d="m18 39 23 14 19-33 19 33 23-14-10 51H28z" fill="url(#paG)" stroke="#ff5b22" stroke-width="3"/><path d="M28 90h64v9H28z" fill="#ff303c" stroke="#ff737b" stroke-width="2"/><circle cx="18" cy="37" r="7" fill="#ff3948"/><circle cx="60" cy="18" r="7" fill="#ffcf4a"/><circle cx="102" cy="37" r="7" fill="#ff3948"/></svg>
             <div class="pa-hero-copy">
               <span class="pa-badge"><i class="bi bi-gem" aria-hidden="true"></i> Premium</span>
-              <h1>Premium <span>members</span></h1>
-              <p>All users, including admins, need an active Premium plan. The CEO cannot revoke other users’ plans.</p>
+              <h1>Premium <span>Members</span></h1>
+              <p>Manage premium members, payment requests, and subscriptions.</p>
             </div>
             <div class="pa-actions">
               <a class="pa-btn" href="?download=csv"><i class="bi bi-download" aria-hidden="true"></i> Export CSV</a>
@@ -314,31 +461,61 @@ $paPct = function ($n, $d) { return (int)round(100 * min(1, max(0, $n / max(1, $
           <?php endif; ?>
 
           <section class="pa-stats" aria-label="Premium metrics">
-            <article class="pa-stat" style="--s:#22c55e"><span class="pa-ico"><i class="bi bi-people-fill" aria-hidden="true"></i></span><div><b><?php echo number_format($stActive); ?></b><span class="l">Active members</span></div><span class="pa-bar"><i style="width:<?php echo $paPct($stActive, $paTotal); ?>%"></i></span></article>
-            <article class="pa-stat" style="--s:#3b82f6"><span class="pa-ico"><i class="bi bi-calendar-week-fill" aria-hidden="true"></i></span><div><b><?php echo number_format($stNew); ?></b><span class="l">New this week</span></div><span class="pa-bar"><i style="width:<?php echo $paPct($stNew, max(1, $stActive)); ?>%"></i></span></article>
-            <article class="pa-stat" style="--s:#f5b013"><span class="pa-ico"><i class="bi bi-currency-dollar" aria-hidden="true"></i></span><div><b>$<?php echo number_format($stRev, 2); ?></b><span class="l">Revenue (active plans)</span></div><span class="pa-bar"><i style="width:<?php echo $paPct($stActive, $paTotal); ?>%"></i></span></article>
-            <article class="pa-stat" style="--s:#ec2f7b"><span class="pa-ico"><i class="bi bi-clock-history" aria-hidden="true"></i></span><div><b><?php echo number_format($stEnded); ?></b><span class="l">Ended</span></div><span class="pa-bar"><i style="width:<?php echo $paPct($stEnded, $paTotal); ?>%"></i></span></article>
+            <article class="pa-stat" style="--s:#ff303c"><span class="pa-ico"><i class="bi bi-people-fill" aria-hidden="true"></i></span><div><b><?php echo number_format($stActive); ?></b><span class="l">Active members</span></div><span class="pa-bar"><i style="width:<?php echo $paPct($stActive, $paTotal); ?>%"></i></span></article>
+            <article class="pa-stat" style="--s:#ff303c"><span class="pa-ico"><i class="bi bi-calendar-week-fill" aria-hidden="true"></i></span><div><b><?php echo number_format($stNew); ?></b><span class="l">New this week</span></div><span class="pa-bar"><i style="width:<?php echo $paPct($stNew, max(1, $stActive)); ?>%"></i></span></article>
+            <article class="pa-stat" style="--s:#ff303c"><span class="pa-ico"><i class="bi bi-currency-dollar" aria-hidden="true"></i></span><div><b>$<?php echo number_format($stRev, 2); ?></b><span class="l">Revenue (active plans)</span></div><span class="pa-bar"><i style="width:<?php echo $paPct($stActive, $paTotal); ?>%"></i></span></article>
+            <article class="pa-stat" style="--s:#ff303c"><span class="pa-ico"><i class="bi bi-clock-history" aria-hidden="true"></i></span><div><b><?php echo number_format($stEnded); ?></b><span class="l">Ended</span></div><span class="pa-bar"><i style="width:<?php echo $paPct($stEnded, $paTotal); ?>%"></i></span></article>
           </section>
 
-          <section class="pa-card">
+          <section class="pa-card" id="checkoutPaymentDetails">
+            <div class="pa-head">
+              <i class="bi bi-bank" aria-hidden="true"></i>
+              <div class="pa-grow">
+                <h2>Checkout Payment Details</h2>
+                <p>Manage the payment instructions shown at checkout.</p>
+              </div>
+            </div>
+            <?php if ($isPremiumOwner): ?>
+              <form method="post" class="pa-pay-settings">
+                <input type="hidden" name="csrf" value="<?php echo vs_e($csrf); ?>">
+                <input type="hidden" name="action" value="save_pay_info">
+                <label for="premiumPayInfo">Payment methods</label>
+                <div class="pa-pay-settings-row">
+                  <textarea class="pa-in" id="premiumPayInfo" name="pay_info" rows="2" maxlength="1205" placeholder="HBL: account number, account name&#10;Wallet: number, account name"><?php echo vs_e(implode("\n", $premiumPayInfo)); ?></textarea>
+                  <button type="submit" class="pa-btn sm pri">Save payment details</button>
+                </div>
+                <p class="pa-pay-help">Enter one method per line using “Label: details” (up to 6 lines, 200 characters each). Clear all lines to disable bank / wallet payments. Changes appear on checkout after saving.</p>
+              </form>
+            <?php else: ?>
+              <div class="pa-empty">Only the site owner can change checkout payment details.</div>
+            <?php endif; ?>
+          </section>
+
+          <section class="pa-card" id="paymentRequests">
             <div class="pa-head">
               <i class="bi bi-credit-card-2-front-fill" aria-hidden="true"></i>
               <div class="pa-grow">
-                <h2>Payment requests <?php if ($stPending > 0): ?><span class="pa-pill warn"><?php echo (int)$stPending; ?> waiting</span><?php endif; ?></h2>
-                <p>Check that the money arrived, then approve. Approving turns Premium on for that user.</p>
+                <h2>Payment Requests <?php if ($stPending > 0): ?><span class="pa-pill warn"><?php echo (int)$stPending; ?> waiting</span><?php endif; ?></h2>
+                <p>Review and approve pending Premium payment requests.</p>
+              </div>
+              <div class="pa-status-filters" role="group" aria-label="Filter payment requests">
+                <button type="button" class="on" data-request-filter="all">All</button>
+                <button type="button" data-request-filter="pending">Pending</button>
+                <button type="button" data-request-filter="approved">Approved</button>
+                <button type="button" data-request-filter="rejected">Rejected</button>
               </div>
             </div>
-            <?php if ($dbError === '' && !$requests): ?>
-              <div class="pa-empty"><strong>No payment requests yet</strong><br>They appear here when a user sends their transaction ID on the Premium page.</div>
-            <?php elseif ($requests): ?>
+            <?php if ($dbError === '' && !$displayRequests): ?>
+              <div class="pa-empty"><strong>No payment requests to display</strong></div>
+            <?php elseif ($displayRequests): ?>
               <div class="pa-tbl">
                 <table>
                   <thead><tr><th>User</th><th>Plan</th><th>Amount</th><th>Transaction ID</th><th>Sent</th><th>Status</th><th class="r">Action</th></tr></thead>
-                  <tbody>
-                    <?php foreach ($requests as $r):
+                  <tbody id="paymentRequestRows">
+                    <?php foreach ($displayRequests as $r):
                         $pill = $r['status'] === 'approved' ? 'good' : ($r['status'] === 'rejected' ? 'bad' : 'warn');
                     ?>
-                      <tr>
+                      <tr data-request-status="<?php echo vs_e((string)$r['status']); ?>">
                         <td><strong><?php echo vs_e($r['username']); ?></strong></td>
                         <td><i class="bi bi-gem pa-crown" aria-hidden="true"></i><?php echo vs_e($planLabel((string)$r['plan'])); ?></td>
                         <td>$<?php echo vs_e(number_format((float)$r['amount'], 2)); ?></td>
@@ -347,13 +524,17 @@ $paPct = function ($n, $d) { return (int)round(100 * min(1, max(0, $n / max(1, $
                         <td><span class="pa-pill <?php echo $pill; ?>"><?php echo vs_e(ucfirst((string)$r['status'])); ?></span></td>
                         <td class="r">
                           <?php if ($r['status'] === 'pending'): ?>
-                            <form method="post" class="d-inline">
-                              <input type="hidden" name="csrf" value="<?php echo vs_e($csrf); ?>">
-                              <input type="hidden" name="id" value="<?php echo (int)$r['id']; ?>">
-                              <button type="submit" name="action" value="approve" class="pa-btn sm ok">Approve</button>
-                              <button type="submit" name="action" value="reject" class="pa-btn sm no" onclick="return confirm('Reject this payment?');">Reject</button>
-                            </form>
-                          <?php else: ?><span class="pa-mu">&mdash;</span><?php endif; ?>
+                            <div class="pa-request-actions">
+                              <form method="post" class="d-inline">
+                                <input type="hidden" name="csrf" value="<?php echo vs_e($csrf); ?>">
+                                <input type="hidden" name="id" value="<?php echo (int)$r['id']; ?>">
+                                <button type="submit" name="action" value="approve" class="pa-btn sm ok">Approve</button>
+                                <button type="submit" name="action" value="reject" class="pa-btn sm no" onclick="return confirm('Reject this payment?');">Reject</button>
+                              </form>
+                            </div>
+                          <?php else: ?>
+                            <span class="pa-mu">&mdash;</span>
+                          <?php endif; ?>
                         </td>
                       </tr>
                     <?php endforeach; ?>
@@ -363,10 +544,11 @@ $paPct = function ($n, $d) { return (int)round(100 * min(1, max(0, $n / max(1, $
             <?php endif; ?>
           </section>
 
+          <div class="pa-bottom-grid">
           <section class="pa-card">
             <div class="pa-head">
               <i class="bi bi-people-fill" aria-hidden="true"></i>
-              <div class="pa-grow"><h2>Members</h2><p>Everyone who has bought Premium, newest first.</p></div>
+              <div class="pa-grow"><h2>Premium Members</h2><p>Manage existing premium members.</p></div>
               <input type="search" class="pa-in" id="pmSearch" placeholder="Search members..." aria-label="Search members" autocomplete="off" list="pmSuggestions">
               <datalist id="pmSuggestions"></datalist>
               <div class="pa-seg" role="group" aria-label="Filter members">
@@ -377,14 +559,14 @@ $paPct = function ($n, $d) { return (int)round(100 * min(1, max(0, $n / max(1, $
             </div>
             <?php if ($dbError !== ''): ?>
               <div class="pa-empty"><?php echo vs_e($dbError); ?></div>
-            <?php elseif (!$members): ?>
+            <?php elseif (!$displayMembers): ?>
               <div class="pa-empty"><strong>No premium members yet</strong><br>Members appear here as soon as you approve a payment.</div>
             <?php else: ?>
               <div class="pa-tbl">
                 <table>
                   <thead><tr><th>Member</th><th>Plan</th><th>Joined</th><th>Expires</th><th>Status</th><th class="r">Action</th></tr></thead>
                   <tbody id="pmRows">
-                    <?php foreach ($members as $m): ?>
+                    <?php foreach ($displayMembers as $m): ?>
                       <tr data-name="<?php echo vs_e(mb_strtolower($m['username'])); ?>" data-username="<?php echo vs_e($m['username']); ?>" data-status="<?php echo $m['_active'] ? 'active' : 'ended'; ?>">
                         <td><div class="pa-who"><img src="<?php echo vs_e(avatar_url($m['username'])); ?>" alt="" onerror="this.onerror=null;this.src='<?php echo vs_e($pmInitial($m['username'])); ?>';"><?php echo vs_e($m['username']); ?></div></td>
                         <td><i class="bi bi-gem pa-crown" aria-hidden="true"></i><?php echo vs_e($planLabel((string)$m['plan'])); ?></td>
@@ -413,21 +595,28 @@ $paPct = function ($n, $d) { return (int)round(100 * min(1, max(0, $n / max(1, $
           <section class="pa-card">
             <div class="pa-head">
               <i class="bi bi-gift-fill" aria-hidden="true"></i>
-              <div><h2>Give Premium</h2><p>Manually grant Premium to any user.</p></div>
-              <form method="post" class="pa-give pa-grow">
-                <input type="hidden" name="csrf" value="<?php echo vs_e($csrf); ?>">
-                <input type="hidden" name="action" value="grant">
-                <input type="text" class="pa-in" name="username" placeholder="Enter username..." aria-label="Username" required>
-                <select class="pa-in" name="plan" aria-label="Plan" data-vs-no-search><?php foreach (VS_PREMIUM_PLANS as $key => $def): ?><option value="<?php echo vs_e($key); ?>" <?php echo $key === 'monthly' ? 'selected' : ''; ?>><?php echo vs_e($def['label']); ?></option><?php endforeach; ?></select>
-                <button type="submit" class="pa-btn pri"><i class="bi bi-gift-fill" aria-hidden="true"></i> Give Premium</button>
-              </form>
+              <div class="pa-grow"><h2>Give Premium</h2><p>Manually grant Premium access to a user.</p></div>
+            </div>
+            <form method="post" class="pa-quick-give">
+              <input type="hidden" name="csrf" value="<?php echo vs_e($csrf); ?>">
+              <input type="hidden" name="action" value="grant">
+              <input type="text" class="pa-in" name="username" placeholder="Enter username..." aria-label="Username" required>
+              <select class="pa-in" name="plan" aria-label="Plan" data-vs-no-search><?php foreach (VS_PREMIUM_PLANS as $key => $def): ?><option value="<?php echo vs_e($key); ?>" <?php echo $key === 'monthly' ? 'selected' : ''; ?>><?php echo vs_e($def['label']); ?></option><?php endforeach; ?></select>
+              <button type="submit" class="pa-btn pri"><i class="bi bi-gift-fill" aria-hidden="true"></i> Give Premium</button>
+            </form>
+          </section>
+          </div>
+
+          <section class="pa-card pa-browse-users">
+            <div class="pa-head">
+              <i class="bi bi-person-lines-fill" aria-hidden="true"></i>
+              <div class="pa-grow"><h2>Browse users</h2><p>Find accounts and check their Premium status.</p></div>
               <div class="pa-chips" role="group" aria-label="Filter people">
                 <button type="button" class="on" data-gp="all">All (<?php echo (int)$peopleCount['all']; ?>)</button>
                 <button type="button" data-gp="has">Has Premium (<?php echo (int)$peopleCount['has']; ?>)</button>
                 <button type="button" data-gp="not">Not upgraded (<?php echo (int)$peopleCount['not']; ?>)</button>
                 <button type="button" data-gp="admins">Admins (<?php echo (int)$peopleCount['admins']; ?>)</button>
                 <button type="button" data-gp="ceos">CEOs (<?php echo (int)$peopleCount['ceos']; ?>)</button>
-                <button type="button" data-gp="owners">Owners (<?php echo (int)$peopleCount['owners']; ?>)</button>
               </div>
             </div>
             <div class="pa-bar2">
@@ -472,7 +661,7 @@ $paPct = function ($n, $d) { return (int)round(100 * min(1, max(0, $n / max(1, $
 
       <footer class="admin-footer">
         <div class="container-fluid px-3 px-lg-4">
-          <span>Developed by <a href="https://M.Awais.com" target="_blank">Muhammad Awais</a></span>
+          <span>Developed by <a href="http://127.0.0.1:8000/index.php" target="_blank" rel="noopener noreferrer">Muhammad Awais</a></span>
         </div>
       </footer>
     </div>
@@ -501,6 +690,14 @@ $paPct = function ($n, $d) { return (int)round(100 * min(1, max(0, $n / max(1, $
         list.appendChild(option);
       });
     }
+    var requestFilters = [].slice.call(document.querySelectorAll('[data-request-filter]'));
+    var requestRows = [].slice.call(document.querySelectorAll('#paymentRequestRows tr[data-request-status]'));
+    group(requestFilters, function (button) {
+      var status = button.getAttribute('data-request-filter');
+      requestRows.forEach(function (row) {
+        row.hidden = status !== 'all' && row.getAttribute('data-request-status') !== status;
+      });
+    });
     var q = document.getElementById('pmSearch'), pm = [].slice.call(document.querySelectorAll('[data-pm]')), want = 'all';
     addSuggestions(q, document.getElementById('pmSuggestions'), [].slice.call(document.querySelectorAll('#pmRows tr[data-username]')));
     function applyPm() {

@@ -336,6 +336,20 @@ function vs_rewards_achievements(PDO $pdo, string $username, int $lifetime): arr
     return $out;
 }
 
+/** Site name for the top bar: "Vibe" in the normal text colour and "Stream" in red (names that do not end in "Stream" stay one colour). */
+function vs_brand_html(string $siteName): string
+{
+    $e = static function (string $v): string {
+        return htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+    };
+    $plain = 'color:var(--text,#f1f1f1);-webkit-text-fill-color:var(--text,#f1f1f1)';
+    $red = 'color:#ff2a32;-webkit-text-fill-color:#ff2a32';
+    if (preg_match('/^(.+?)(Stream)$/u', $siteName, $m)) {
+        return '<span class="vs-brand-a" style="' . $plain . '">' . $e($m[1]) . '</span><span class="vs-brand-b" style="' . $red . '">' . $e($m[2]) . '</span>';
+    }
+    return '<span class="vs-brand-a" style="' . $plain . '">' . $e($siteName) . '</span>';
+}
+
 /** Awards one daily-quest completion (once per quest item per day, capped per day) plus the all-quests bonus. Returns points added. */
 function vs_rewards_award_quest(PDO $pdo, string $username, string $quest, string $refId): int
 {

@@ -1,156 +1,103 @@
 <?php
+/* JSON results for the admin top search bar: users, videos and shorts. Read-only. */
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
-require_once __DIR__ . '/admin-permissions.php';
-vs_admin_enforce_route();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
-if (empty($_SESSION['AdminSession']) && strcasecmp((string)($_SESSION['role'] ?? ''), 'admin') !== 0) {
+if (empty($_SESSION['AdminSession'])) {
     http_response_code(403);
-    echo json_encode(['ok' => false, 'error' => 'Administrator access is required.']);
+    echo json_encode(['ok' => false, 'results' => []]);
     exit;
 }
 
+require_once __DIR__ . '/admin-permissions.php';
+$role = vs_admin_access_role(vs_admin_access_user_id());
 require_once __DIR__ . '/../connection.php';
 require_once __DIR__ . '/ui_helpers.php';
-require_once __DIR__ . '/../notifications-store.php';
 
-$query = trim((string)($_GET['q'] ?? ''));
-$query = mb_substr($query, 0, 100);
-$out = ['ok' => true, 'videos' => [], 'users' => [], 'messages' => []];
-if (mb_strlen($query) < 2) {
-    echo json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    exit;
-}
+$q = mb_substr(trim((string)($_GET['q'] ?? '')), 0, 60);
+$results = [];
 
-$escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $query);
-$like = '%' . $escaped . '%';
+if (mb_strlen($q) >= 2 && isset($pdo) && $pdo instanceof PDO) {
+    // "!" is the escape character, so % and _ typed by the admin are searched literally
+    $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q) . '%';
 
-if (isset($pdo) && $pdo instanceof PDO) {
-    try {
-        $columns = vs_cols($pdo, 'videos');
-        $id = vs_pick($columns, ['id', 'video_id']);
-        $title = vs_pick($columns, ['title', 'video_title', 'name']);
-        $type = vs_pick($columns, ['type', 'video_type']);
-        $username = vs_pick($columns, ['username', 'uploader', 'channel_name']);
-        if ($id && $title) {
-            $selectType = $type ? 'COALESCE(' . vs_q($type) . ", 'video')" : "'video'";
-            $selectUser = $username ? 'COALESCE(' . vs_q($username) . ", '')" : "''";
-            $where = vs_q($title) . " LIKE ? ESCAPE '!'";
-            if ($username) { $where .= ' OR ' . vs_q($username) . " LIKE ? ESCAPE '!'"; }
-            $sql = 'SELECT ' . vs_q($id) . ' AS result_id, ' . vs_q($title) . ' AS result_title, '
-                . $selectType . ' AS result_type, ' . $selectUser . ' AS result_user FROM `videos` WHERE ' . $where
-                . ' ORDER BY ' . vs_q($title) . ' LIMIT 5';
-            $stmt = $pdo->prepare($sql);
-            $stmt->execute($username ? [$like, $like] : [$like]);
-            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                $isShort = strtolower((string)$row['result_type']) === 'short';
-                $out['videos'][] = [
-                    'title' => (string)$row['result_title'],
-                    'subtitle' => ($isShort ? 'Short' : 'Video') . ((string)$row['result_user'] !== '' ? ' · ' . $row['result_user'] : ''),
-                    'href' => ($isShort ? 'shorts.php' : 'videos.php') . '?q=' . rawurlencode($query),
-                    'icon' => $isShort ? 'bi-play-btn' : 'bi-camera-video',
+    /* --- Users --- */
+    if (vs_admin_route_allowed('Users.php', $role)) {
+        try {
+            $c = vs_cols($pdo, 'users');
+            if ($c) {
+                $id    = vs_pick($c, ['id', 'user_id']);
+                $user  = vs_pick($c, ['username', 'user_name', 'login', 'uname']);
+                $name  = vs_pick($c, ['name', 'full_name', 'fullname', 'display_name', 'first_name']);
+                $email = vs_pick($c, ['email', 'email_address', 'mail']);
+                $where = [];
+                $args  = [];
+                foreach (array_values(array_filter([$user, $name, $email])) as $i => $col) {
+                    $where[] = vs_q($col) . " LIKE :q$i ESCAPE '!'";
+                    $args[":q$i"] = $like;
+                }
+                if ($where) {
+                    $sel = [
+                        $id ? vs_q($id) . ' AS i' : "'' AS i",
+                        $user ? vs_q($user) . ' AS u' : "'' AS u",
+                        $name ? vs_q($name) . ' AS n' : "'' AS n",
+                        $email ? vs_q($email) . ' AS e' : "'' AS e",
+                    ];
+                    $st = $pdo->prepare('SELECT ' . implode(', ', $sel) . ' FROM ' . vs_q('users') . ' WHERE ' . implode(' OR ', $where) . ' LIMIT 5');
+                    $st->execute($args);
+                    $canEdit = vs_admin_route_allowed('user_profile.php', $role);
+                    foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                        $title = trim((string)$r['n']) ?: (trim((string)$r['u']) ?: (string)$r['e']);
+                        $results[] = [
+                            'group' => 'Users',
+                            'title' => $title,
+                            'sub'   => (string)$r['e'] !== '' ? (string)$r['e'] : '@' . $r['u'],
+                            'url'   => ($canEdit && (string)$r['i'] !== '')
+                                ? 'user_profile.php?id=' . rawurlencode((string)$r['i'])
+                                : 'Users.php?q=' . rawurlencode($title),
+                        ];
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('Admin search (users): ' . $e->getMessage());
+        }
+    }
+
+    /* --- Videos and shorts --- */
+    $found = ['Videos' => [], 'Shorts' => []];
+    foreach (['videos', 'shorts'] as $table) {
+        try {
+            $c = vs_cols($pdo, $table);
+            if (!$c) { continue; }
+            $id    = vs_pick($c, ['id', 'video_id', 'short_id']);
+            $title = vs_pick($c, ['title', 'name']);
+            $who   = vs_pick($c, ['username', 'user_name', 'uploader', 'uploaded_by', 'author', 'channel_name']);
+            $type  = vs_pick($c, ['type', 'video_type']);
+            if (!$id || !$title) { continue; }
+            $st = $pdo->prepare('SELECT ' . vs_q($id) . ' AS i, ' . vs_q($title) . ' AS t, '
+                . ($who ? vs_q($who) : "''") . ' AS w, ' . ($type ? vs_q($type) : "''") . ' AS k'
+                . ' FROM ' . vs_q($table) . ' WHERE ' . vs_q($title) . " LIKE :q ESCAPE '!' LIMIT 10");
+            $st->execute([':q' => $like]);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $isShort = $table === 'shorts' || stripos((string)$r['k'], 'short') === 0;
+                $group = $isShort ? 'Shorts' : 'Videos';
+                if (!vs_admin_route_allowed($isShort ? 'shorts.php' : 'videos.php', $role) || count($found[$group]) >= 5) { continue; }
+                $found[$group][] = [
+                    'group' => $group,
+                    'title' => (string)$r['t'],
+                    'sub'   => (string)$r['w'] !== '' ? 'by ' . $r['w'] : '',
+                    'url'   => '../' . ($isShort ? 'shorts' : 'watch') . '.php?id=' . rawurlencode((string)$r['i']),
                 ];
             }
+        } catch (Throwable $e) {
+            error_log('Admin search (' . $table . '): ' . $e->getMessage());
         }
-    } catch (Throwable $error) {
-        error_log('Admin global video search failed: ' . $error->getMessage());
     }
-
-    try {
-        $columns = vs_cols($pdo, 'users');
-        $id = vs_pick($columns, ['id', 'user_id']);
-        $username = vs_pick($columns, ['username', 'user_name', 'login', 'uname']);
-        $name = vs_pick($columns, ['name', 'full_name', 'fullname', 'display_name']);
-        $role = vs_pick($columns, ['role', 'user_role', 'usertype', 'user_type', 'account_type']);
-        $email = vs_pick($columns, ['email', 'email_address', 'mail']);
-        if ($id && $username) {
-            $searchFields = array_values(array_filter([$username, $name, $email]));
-            $where = implode(' OR ', array_map(static fn($field) => vs_q($field) . " LIKE ? ESCAPE '!'", $searchFields));
-            $display = $name ? 'COALESCE(NULLIF(' . vs_q($name) . ", ''), " . vs_q($username) . ')' : vs_q($username);
-            $selectRole = $role ? 'COALESCE(' . vs_q($role) . ", 'User')" : "'User'";
-            $stmt = $pdo->prepare('SELECT ' . vs_q($id) . ' AS result_id, ' . vs_q($username) . ' AS result_username, '
-                . $display . ' AS result_name, ' . $selectRole . ' AS result_role FROM `users` WHERE ' . $where
-                . ' ORDER BY ' . vs_q($username) . ' LIMIT 5');
-            $stmt->execute(array_fill(0, count($searchFields), $like));
-            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                $out['users'][] = [
-                    'title' => (string)$row['result_name'],
-                    'subtitle' => '@' . (string)$row['result_username'] . ' · ' . ucfirst((string)$row['result_role']),
-                    'href' => 'user_profile.php?id=' . rawurlencode((string)$row['result_id']),
-                    'icon' => 'bi-person',
-                ];
-            }
-        }
-    } catch (Throwable $error) {
-        error_log('Admin global user search failed: ' . $error->getMessage());
-    }
+    $results = array_merge($results, $found['Videos'], $found['Shorts']);
 }
 
-if (isset($conn) && $conn instanceof mysqli) {
-    $userId = vs_current_user_id($conn);
-    if ($userId > 0) {
-        try {
-            $table = $conn->query("SHOW TABLES LIKE 'admin_messages'");
-            if ($table && $table->num_rows > 0) {
-                $stmt = $conn->prepare(
-                    'SELECT m.id, m.sender_id, m.recipient_id, m.body,
-                            CASE WHEN m.sender_id = ? THEN m.recipient_id ELSE m.sender_id END AS other_id,
-                            COALESCE(u.username, "Admin") AS other_name
-                     FROM admin_messages m
-                     LEFT JOIN users u ON u.id = CASE WHEN m.sender_id = ? THEN m.recipient_id ELSE m.sender_id END
-                     WHERE m.body LIKE ? AND (m.sender_id = ? OR m.recipient_id = ?)
-                     ORDER BY m.id DESC LIMIT 5'
-                );
-                $stmt->bind_param('iisii', $userId, $userId, $like, $userId, $userId);
-                $stmt->execute();
-                $rows = $stmt->get_result();
-                while ($row = $rows->fetch_assoc()) {
-                    $snippet = trim((string)preg_replace('/\s+/', ' ', (string)$row['body']));
-                    $out['messages'][] = [
-                        'title' => mb_substr($snippet, 0, 90),
-                        'subtitle' => 'Conversation with ' . (string)$row['other_name'],
-                        'href' => 'messages.php?with=' . (int)$row['other_id'],
-                        'icon' => 'bi-chat-dots',
-                    ];
-                }
-                $stmt->close();
-            }
-        } catch (Throwable $error) {
-            error_log('Admin global direct-message search failed: ' . $error->getMessage());
-        }
-
-        try {
-            $tables = $conn->query("SHOW TABLES LIKE 'admin_group_messages'");
-            if ($tables && $tables->num_rows > 0) {
-                $stmt = $conn->prepare(
-                    'SELECT gm.body, gm.group_id, g.name
-                     FROM admin_group_messages gm
-                     INNER JOIN admin_group_members member ON member.group_id = gm.group_id AND member.user_id = ?
-                     INNER JOIN admin_groups g ON g.id = gm.group_id
-                     WHERE gm.body LIKE ? OR g.name LIKE ?
-                     ORDER BY gm.id DESC LIMIT 5'
-                );
-                $stmt->bind_param('iss', $userId, $like, $like);
-                $stmt->execute();
-                $rows = $stmt->get_result();
-                while ($row = $rows->fetch_assoc()) {
-                    $snippet = trim((string)preg_replace('/\s+/', ' ', (string)$row['body']));
-                    $out['messages'][] = [
-                        'title' => mb_substr($snippet !== '' ? $snippet : (string)$row['name'], 0, 90),
-                        'subtitle' => 'Group · ' . (string)$row['name'],
-                        'href' => 'messages.php?group=' . (int)$row['group_id'],
-                        'icon' => 'bi-people',
-                    ];
-                }
-                $stmt->close();
-            }
-        } catch (Throwable $error) {
-            error_log('Admin global group-message search failed: ' . $error->getMessage());
-        }
-    }
-}
-
-echo json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+echo json_encode(['ok' => true, 'results' => $results], JSON_INVALID_UTF8_SUBSTITUTE);

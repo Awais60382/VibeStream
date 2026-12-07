@@ -186,7 +186,7 @@ if (!in_array($fRange, ['1d', '7d', '30d'], true)) {
 }
 $fQ   = trim((string)($_GET['q'] ?? ''));
 $page = max(1, (int)($_GET['page'] ?? 1));
-$per  = 50;
+$per  = 6;
 
 $where = [];
 $args = [];
@@ -428,7 +428,7 @@ $ago = static function (int $ts): string {
 };
 $actionLabel = static function (string $a): array {
     $map = [
-        'session'   => ['Signed in',  'text-bg-info'],
+        'session'   => ['Login',  'text-bg-info'],
         'page_view' => ['Viewed',  'text-bg-secondary'],
         'premium'   => ['Gave Premium',    'text-bg-warning'],
         'video'     => ['Video',      'text-bg-primary'],
@@ -498,6 +498,295 @@ include "header.php";
   .aa-trend-bar{width:min(100%,32px);min-height:3px;border-radius:6px 6px 2px 2px;background:linear-gradient(180deg,#818cf8,#4f46e5);box-shadow:0 0 14px rgba(99,102,241,.2);transition:height .25s ease}
   .aa-trend-label{overflow:hidden;width:100%;padding-bottom:7px;color:var(--text-secondary,#a1a1ab);font-size:clamp(8px,.72vw,10px);text-align:center;text-overflow:clip;white-space:nowrap}
   @media(max-width:575px){.aa-trend{padding:15px 12px}.aa-trend-chart{height:170px;gap:2px}.aa-trend-bar-wrap{height:125px}.aa-trend-label{font-size:8px}.aa-trend-value{font-size:8px}}
+
+  /* VibeStream red-neon Admin Activity dashboard */
+  html[data-theme="dark"] .admin-shell .dashboard-content,
+  html[data-bs-theme="dark"] .admin-shell .dashboard-content,
+  .admin-shell .dashboard-content {
+    background:
+      radial-gradient(620px 280px at 100% 0, rgba(255,26,26,.11), transparent 72%),
+      radial-gradient(520px 300px at 0 100%, rgba(255,26,26,.05), transparent 72%),
+      #09070d !important;
+  }
+  .aa-page { max-width:none; padding:10px 16px 24px 20px !important; }
+  .aa-page .aa-trend,
+  .aa-page section[aria-label="Admins"] { display:none; }
+  .aa-page .page-heading {
+    min-height:100px;
+    overflow:visible;
+    position:relative;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:18px 24px;
+    border:0;
+    border-radius:0;
+    background:
+      linear-gradient(90deg, rgba(255,26,26,.14), transparent 55%, rgba(255,26,26,.10)),
+      linear-gradient(110deg,#09070d 0%,#171018 72%,#26090c 100%);
+    box-shadow:inset 0 -1px rgba(255,42,50,.20),0 12px 30px rgba(0,0,0,.16);
+  }
+  .aa-page .page-heading::before {
+    content:""; position:absolute; inset:0 0 0 auto; width:42%; pointer-events:none;
+    background:linear-gradient(132deg,transparent 0 34%,rgba(255,30,38,.10) 34% 43%,transparent 43% 49%,rgba(255,30,38,.08) 49% 57%,transparent 57%);
+  }
+  .aa-page .page-heading-copy { display:flex; align-items:center; gap:20px; }
+  .aa-page .page-heading h1 { margin:0 !important; color:#f7f3f4; font-size:38px; font-weight:800; letter-spacing:-.02em; }
+  .aa-page .page-heading h1 span { color:#ff343c; }
+  .aa-page .page-heading p { color:#d3cbcd !important; font-size:15px; }
+  .aa-page .page-icon {
+    width:80px; height:80px; flex:0 0 80px; border-radius:50%; border:2px solid rgba(255,42,50,.65);
+    color:#ff343c; background:radial-gradient(circle,#351014 0%,#16090b 68%);
+    box-shadow:0 0 24px rgba(255,26,26,.30),inset 0 0 18px rgba(255,26,26,.12);
+  }
+  .aa-page .heading-actions { display:flex; align-items:center; gap:8px; }
+  .aa-page .heading-actions > .btn { display:none; }
+  .aa-page .aa-clear-menu { position:relative; display:inline-block; }
+  .aa-page .aa-clear-menu > summary {
+    display:inline-flex; align-items:center; gap:7px; height:40px; padding:0 12px;
+    border:1px solid rgba(255,42,50,.48); border-radius:8px;
+    background:#12090b; color:#f4eeee; font-size:13px; font-weight:600; cursor:pointer;
+    list-style:none; white-space:nowrap;
+  }
+  .aa-page .aa-clear-menu > summary::-webkit-details-marker { display:none; }
+  .aa-page .aa-clear-menu > summary::after { content:"▾"; color:#ff5a62; font-size:11px; }
+  .aa-page .aa-clear-menu[open] > summary { border-color:#ff343c; box-shadow:0 0 12px rgba(255,26,26,.18); }
+  .aa-page .aa-clear-menu .aa-clear-form {
+    top:calc(100% + 8px); right:0; width:min(320px,calc(100vw - 32px));
+    border:1px solid rgba(255,42,50,.42); border-radius:12px;
+    background:#10090a; color:#f7f3f4; box-shadow:0 18px 42px rgba(0,0,0,.65);
+  }
+  .aa-page .aa-clear-title { color:#fff; }
+  .aa-page .aa-clear-help { color:#c2b5b7; }
+  .aa-page .aa-clear-option { border-color:rgba(255,42,50,.18); }
+  .aa-page .aa-clear-option small { color:#a99b9e; }
+  .aa-page .aa-clear-option input { accent-color:#ff343c; }
+  .aa-page .aa-clear-form .btn.btn-danger {
+    border-color:#ff343c; background:linear-gradient(135deg,#ff343c,#b80e16);
+    color:#fff; box-shadow:0 6px 16px rgba(255,26,26,.22);
+  }
+  .aa-range-control {
+    position:relative; display:inline-flex; align-items:center;
+    border:1px solid rgba(255,42,50,.48); border-radius:8px;
+    background:#12090b; color:#fff;
+  }
+  .aa-range-control > i { position:absolute; left:11px; color:#f3e8e9; pointer-events:none; }
+  .aa-range-select,
+  .aa-page .heading-actions .aa-range-select {
+    width:150px !important; height:38px; padding:0 12px 0 34px;
+    border:0 !important; border-radius:8px; background:transparent !important;
+    color:#fff !important; box-shadow:none !important;
+  }
+  .aa-range-select:focus { border:0 !important; box-shadow:0 0 0 2px rgba(255,42,50,.35) !important; }
+  .aa-range-select option { background:#16090b; color:#fff; }
+  .aa-tiles { grid-template-columns:repeat(4,minmax(0,1fr)); gap:13px; margin-top:16px; }
+  .aa-tile {
+    min-height:100px; padding:16px 20px; border:1px solid rgba(255,42,50,.40);
+    border-radius:14px; background:linear-gradient(145deg,rgba(45,10,13,.92),rgba(18,8,11,.96));
+    box-shadow:inset 0 1px rgba(255,255,255,.025),0 12px 28px rgba(0,0,0,.18);
+  }
+  .aa-tile.aa-red { --c:#ff343c; }
+  .aa-tile .ico {
+    width:58px; height:58px; flex:0 0 58px; border-radius:50%;
+    color:#ff343c; background:linear-gradient(145deg,#6e1519,#2b0b0e);
+    box-shadow:0 0 22px rgba(255,26,26,.28),inset 0 1px rgba(255,255,255,.10);
+  }
+  .aa-tile > div { flex:1; min-width:0; }
+  .aa-tile > div > span { color:#eee9ea; font-size:14px; line-height:1.2; }
+  .aa-tile b { margin-top:5px; color:#fff; font-size:30px; line-height:1.1; }
+  .aa-tile:nth-child(4) b { font-size:24px; }
+  .aa-tile small { display:none; }
+
+  .aa-page section[aria-label="Activity feed"] {
+    margin-top:22px !important; padding:0; overflow:hidden;
+    border:1px solid rgba(255,42,50,.40);
+    border-radius:14px;
+    background:linear-gradient(145deg,#18090b,#0d080a);
+    box-shadow:0 18px 42px rgba(0,0,0,.26),inset 0 1px rgba(255,255,255,.025);
+  }
+  .aa-page section[aria-label="Activity feed"] .panel-header { min-height:58px; align-items:center; padding:12px 20px; }
+  .aa-page section[aria-label="Activity feed"] .panel-header form { display:none !important; }
+  .aa-page section[aria-label="Activity feed"] .panel-header > div > p { display:none; }
+  .aa-page section[aria-label="Activity feed"] .section-title { color:#fff; }
+  .aa-page section[aria-label="Activity feed"] .section-title i { color:#ff343c; }
+  .aa-page section[aria-label="Activity feed"] .text-muted { color:#aaa0a2 !important; }
+  .aa-page .table { --bs-table-bg:transparent; --bs-table-color:#eee9ea; --bs-table-border-color:rgba(255,42,50,.16); }
+  .aa-page section[aria-label="Activity feed"] .table { min-width:850px; table-layout:fixed; }
+  .aa-page section[aria-label="Activity feed"] .table th:nth-child(1),
+  .aa-page section[aria-label="Activity feed"] .table td:nth-child(1) { width:5%; }
+  .aa-page section[aria-label="Activity feed"] .table th:nth-child(2),
+  .aa-page section[aria-label="Activity feed"] .table td:nth-child(2) { width:17%; }
+  .aa-page section[aria-label="Activity feed"] .table th:nth-child(3),
+  .aa-page section[aria-label="Activity feed"] .table td:nth-child(3) { width:15%; }
+  .aa-page section[aria-label="Activity feed"] .table th:nth-child(4),
+  .aa-page section[aria-label="Activity feed"] .table td:nth-child(4) { width:27%; }
+  .aa-page section[aria-label="Activity feed"] .table th:nth-child(5),
+  .aa-page section[aria-label="Activity feed"] .table td:nth-child(5) { width:16%; }
+  .aa-page section[aria-label="Activity feed"] .table th:nth-child(6),
+  .aa-page section[aria-label="Activity feed"] .table td:nth-child(6) { width:20%; }
+  .aa-page .table thead th {
+    padding:11px 14px;
+    background:linear-gradient(90deg,#3a0b10,#1d090c);
+    border-bottom:1px solid rgba(255,42,50,.30);
+    color:#f1edee;
+  }
+  .aa-page .table td { padding:6px 12px; border-bottom:1px solid rgba(255,42,50,.14); color:#eee9ea; line-height:1.35; }
+  .aa-page .table tbody tr:hover { background:rgba(255,42,50,.08); }
+  .aa-page .table-media { align-items:center; }
+  .aa-admin-cell { gap:10px; white-space:nowrap; }
+  .aa-avatar {
+    width:27px; height:27px; flex:0 0 27px; display:inline-grid; place-items:center;
+    border:1px solid #22c7dc; border-radius:50%; background:#151013; color:#e8faff;
+    font-size:10px; font-weight:700; line-height:1;
+  }
+  .aa-page .badge.aa-pill {
+    gap:5px; border:0; border-radius:999px; padding:5px 11px; color:#fff;
+  }
+  .aa-a-session { background:#dc2626 !important; }
+  .aa-a-updated { background:#7c3aed !important; }
+  .aa-a-deleted { background:#16a34a !important; }
+  .aa-a-added { background:#2563eb !important; }
+  .aa-a-login { background:#dc2626 !important; }
+  .aa-a-logout { background:#b91c1c !important; }
+  .aa-a-premium,.aa-a-settings { background:#d97706 !important; }
+  .aa-a-user,.aa-a-video { background:#2563eb !important; }
+  .aa-feed-footer { border-top:1px solid rgba(255,42,50,.10); }
+  .aa-pager .btn { min-width:36px; height:36px; display:inline-grid; place-items:center; border:1px solid rgba(255,42,50,.28); background:#12090b; color:#eee; }
+  .aa-pager .btn.active { background:linear-gradient(135deg,#ff343c,#b80e16) !important; border-color:#ff343c; color:#fff; box-shadow:0 0 12px rgba(255,26,26,.28); }
+  .aa-pager .aa-pager-gap { border-color:transparent; background:transparent; }
+
+  @media(max-width:1100px) {
+    .aa-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
+  @media(max-width:760px) {
+    .aa-page { padding:8px 12px 20px !important; }
+    .aa-page .page-heading { min-height:92px; padding:14px 16px; gap:10px; flex-wrap:wrap; }
+    .aa-page .page-heading h1 { font-size:29px; }
+    .aa-page .page-icon { width:48px; height:48px; flex-basis:48px; }
+    .aa-page .page-heading-copy { gap:12px; }
+    .aa-page .heading-actions { width:100%; justify-content:flex-end; }
+    .aa-page .aa-clear-form { right:0; }
+    .aa-tiles { grid-template-columns:minmax(0,1fr); }
+  }
+
+  /* Red-and-black shell in both theme modes */
+  html[data-theme="light"] body .admin-shell .dashboard-content,
+  html[data-bs-theme="light"] body .admin-shell .dashboard-content,
+  html[data-theme="dark"] body .admin-shell .dashboard-content,
+  html[data-bs-theme="dark"] body .admin-shell .dashboard-content {
+    background:
+      radial-gradient(620px 280px at 100% 0, rgba(255,26,26,.10), transparent 72%),
+      radial-gradient(520px 300px at 0 100%, rgba(255,26,26,.05), transparent 72%),
+      #09070d !important;
+  }
+  html[data-theme="light"] body .aa-page .page-heading,
+  html[data-bs-theme="light"] body .aa-page .page-heading,
+  html[data-theme="dark"] body .aa-page .page-heading,
+  html[data-bs-theme="dark"] body .aa-page .page-heading {
+    background:
+      linear-gradient(90deg, rgba(255,26,26,.14), transparent 55%, rgba(255,26,26,.10)),
+      linear-gradient(110deg,#09070d 0%,#171018 72%,#26090c 100%);
+  }
+  html[data-theme="light"] body .aa-page .aa-tile,
+  html[data-bs-theme="light"] body .aa-page .aa-tile,
+  html[data-theme="dark"] body .aa-page .aa-tile,
+  html[data-bs-theme="dark"] body .aa-page .aa-tile {
+    border:1px solid rgba(255,42,50,.40);
+    background:linear-gradient(145deg,rgba(45,10,13,.92),rgba(18,8,11,.96));
+  }
+  html[data-theme="light"] body .aa-page section[aria-label="Activity feed"],
+  html[data-bs-theme="light"] body .aa-page section[aria-label="Activity feed"],
+  html[data-theme="dark"] body .aa-page section[aria-label="Activity feed"],
+  html[data-bs-theme="dark"] body .aa-page section[aria-label="Activity feed"] {
+    background:linear-gradient(145deg,#18090b,#0d080a);
+  }
+  html[data-theme="light"] body .aa-page .table,
+  html[data-bs-theme="light"] body .aa-page .table,
+  html[data-theme="dark"] body .aa-page .table,
+  html[data-bs-theme="dark"] body .aa-page .table {
+    --bs-table-bg:transparent;
+    --bs-table-color:#eee9ea;
+  }
+  html[data-theme="light"] body .aa-page .table td,
+  html[data-bs-theme="light"] body .aa-page .table td,
+  html[data-theme="dark"] body .aa-page .table td,
+  html[data-bs-theme="dark"] body .aa-page .table td {
+    color:#eee9ea;
+  }
+  html[data-theme="light"] body .admin-shell .admin-footer,
+  html[data-bs-theme="light"] body .admin-shell .admin-footer {
+    background:#09070d !important;
+    color:#ff5a62 !important;
+  }
+  html[data-theme="light"] body .admin-shell .admin-sidebar,
+  html[data-bs-theme="light"] body .admin-shell .admin-sidebar {
+    background:
+      radial-gradient(420px 280px at 0% 100%, rgba(255,26,40,.18), transparent 70%),
+      #070506 !important;
+    border-right-color:rgba(255,42,50,.28) !important;
+  }
+  html[data-theme="light"] body .admin-shell .admin-navbar.navbar,
+  html[data-bs-theme="light"] body .admin-shell .admin-navbar.navbar {
+    background:#080607 !important;
+    border-bottom-color:rgba(255,42,50,.28) !important;
+  }
+  html[data-theme="light"] body .admin-shell .sidebar-nav .nav-link,
+  html[data-bs-theme="light"] body .admin-shell .sidebar-nav .nav-link,
+  html[data-theme="light"] body .admin-shell .brand-title,
+  html[data-bs-theme="light"] body .admin-shell .brand-title,
+  html[data-theme="light"] body .admin-shell .admin-navbar .profile-name,
+  html[data-bs-theme="light"] body .admin-shell .admin-navbar .profile-name {
+    color:#fff !important;
+  }
+  html[data-theme="light"] body .admin-shell .sidebar-nav .nav-link.active,
+  html[data-bs-theme="light"] body .admin-shell .sidebar-nav .nav-link.active {
+    background:linear-gradient(135deg,#ff2f38,#c4101a) !important;
+    color:#fff !important;
+  }
+  html[data-theme="light"] body .admin-shell .sidebar-nav .nav-link .nav-icon,
+  html[data-bs-theme="light"] body .admin-shell .sidebar-nav .nav-link .nav-icon {
+    color:#d7d0d0 !important;
+  }
+  html[data-theme="light"] body .admin-shell .admin-navbar .search-input,
+  html[data-bs-theme="light"] body .admin-shell .admin-navbar .search-input {
+    background:#100c0d !important;
+    border-color:rgba(255,255,255,.09) !important;
+    color:#fff !important;
+  }
+
+  /* Outrank shared admin theme surface rules so this layout renders as designed. */
+  .admin-shell .dashboard-content .aa-page section[aria-label="Activity feed"] {
+    border:1px solid rgba(255,42,50,.40) !important;
+    border-radius:14px !important;
+    background:linear-gradient(145deg,#18090b,#0d080a) !important;
+    box-shadow:0 18px 42px rgba(0,0,0,.26),inset 0 1px rgba(255,255,255,.025) !important;
+  }
+  .admin-shell .dashboard-content .aa-page section[aria-label="Activity feed"] .panel-header {
+    background:transparent !important;
+    border:0 !important;
+  }
+  .admin-shell .dashboard-content .aa-page section[aria-label="Activity feed"] .table {
+    --bs-table-bg:transparent;
+    --bs-table-color:#eee9ea;
+    --bs-table-border-color:rgba(255,42,50,.16);
+  }
+  .admin-shell .dashboard-content .aa-page section[aria-label="Activity feed"] .table thead th {
+    background:linear-gradient(90deg,#3a0b10,#1d090c) !important;
+    border-color:rgba(255,42,50,.25) !important;
+    color:#f1edee !important;
+  }
+  .admin-shell .dashboard-content .aa-page section[aria-label="Activity feed"] .table tbody td {
+    background-color:transparent !important;
+    border-color:rgba(255,42,50,.14) !important;
+    color:#eee9ea !important;
+  }
+  .admin-shell .dashboard-content .aa-page section[aria-label="Activity feed"] .table tbody tr:hover td {
+    background-color:rgba(255,42,50,.07) !important;
+  }
+  .admin-shell .dashboard-content .aa-page section[aria-label="Activity feed"] .aa-feed-footer {
+    background:transparent !important;
+    border-top:1px solid rgba(255,42,50,.10) !important;
+  }
 </style>
 
       <main class="dashboard-content">
@@ -506,12 +795,24 @@ include "header.php";
             <div class="page-heading-copy">
               <span class="page-icon"><i class="bi bi-activity" aria-hidden="true"></i></span>
               <div>
-                <p class="eyebrow mb-1">Owner only</p>
-                <h1 class="h3 mb-1">Admin Activity</h1>
-                <p class="text-muted mb-0">What your admins have been doing in the admin panel. Only you can see this page. Sign-in and page-view records expire after 7 days; work activity is kept for payroll.</p>
+                <h1 class="h3 mb-1">Admin <span>Activity</span></h1>
+                <p class="text-muted mb-0">Track all admin actions and system activities</p>
               </div>
             </div>
             <div class="heading-actions">
+              <form method="get" id="aaRangeForm" class="d-inline-flex">
+                <input type="hidden" name="admin" value="<?php echo vs_e($fAdmin); ?>">
+                <input type="hidden" name="type" value="<?php echo vs_e($fType); ?>">
+                <input type="hidden" name="q" value="<?php echo vs_e($fQ); ?>">
+                <label class="aa-range-control">
+                  <i class="bi bi-calendar3" aria-hidden="true"></i>
+                  <select class="form-select form-select-sm aa-range-select" name="range" aria-label="Time range" onchange="this.form.submit()">
+                  <option value="1d"<?php echo $fRange === '1d' ? ' selected' : ''; ?>>Last 24 Hours</option>
+                  <option value="7d"<?php echo $fRange === '7d' ? ' selected' : ''; ?>>Last 7 Days</option>
+                  <option value="30d"<?php echo $fRange === '30d' ? ' selected' : ''; ?>>Last 30 Days</option>
+                  </select>
+                </label>
+              </form>
               <a class="btn btn-outline-secondary btn-sm" href="<?php echo vs_e($qs(['download' => 'csv'])); ?>"><i class="bi bi-download" aria-hidden="true"></i> Export Report</a>
               <details class="aa-clear-menu">
                 <summary><i class="bi bi-trash3" aria-hidden="true"></i> Clear activity</summary>
@@ -519,7 +820,7 @@ include "header.php";
                   <input type="hidden" name="action" value="clear_non_payroll_activity">
                   <input type="hidden" name="csrf" value="<?php echo vs_e($_SESSION['admin_activity_clear_csrf']); ?>">
                   <p class="aa-clear-title">Choose what to delete</p>
-                  <p class="aa-clear-help">Work actions used by payroll are protected and will not be deleted.</p>
+                  <p class="aa-clear-help">Sign-ins and page views are automatically deleted after 7 days. Payroll work activity is protected.</p>
                   <?php foreach ($clearableActivityTypes as $activityType => $activityLabel): ?>
                     <div class="aa-clear-option">
                       <label>
@@ -546,22 +847,21 @@ include "header.php";
           <?php
           $aaRange = ['1d' => 'last 24 hours', '7d' => 'last 7 days', '30d' => 'last 30 days', 'all' => 'all time'][$fRange] ?? '';
           $aaLast = $admins ? max(array_column($admins, 'last_ts')) : 0;
+          $aaAdminActions = (int)(($stByAction['premium'] ?? 0) + ($stByAction['video'] ?? 0) + ($stByAction['user'] ?? 0));
+          $aaSystemChanges = (int)(($stByAction['settings'] ?? 0) + ($stByAction['other'] ?? 0));
+          $aaRecentActivity = $aaLast > 0 ? ucfirst($ago((int)$aaLast)) : 'No Activity';
           $aaTiles = [
-              ['aa-blue', 'bi-people-fill', 'Admins', count($admins), 'with admin access'],
-              ['aa-green', 'bi-box-arrow-in-right', 'Sign-ins', $stByAction['session'] ?? 0, $aaRange],
-              ['aa-violet', 'bi-play-circle-fill', 'Pages opened', $stByAction['page_view'] ?? 0, $aaRange],
-              ['aa-pink', 'bi-camera-video-fill', 'Videos managed', $stByAction['video'] ?? 0, $aaRange],
-              ['aa-orange', 'bi-person-plus-fill', 'Users managed', $stByAction['user'] ?? 0, $aaRange],
-              ['aa-teal', 'bi-gem', 'Premium given', $stByAction['premium'] ?? 0, $aaRange],
-              ['aa-indigo', 'bi-gear-fill', 'Settings changed', $stByAction['settings'] ?? 0, $aaRange],
-              ['aa-dark', 'bi-bar-chart-fill', 'Last active', $ago((int)$aaLast), $stOnline . ' online now'],
+              ['aa-red', 'bi-person-fill', 'Total Activities', number_format($total), $aaRange],
+              ['aa-red', 'bi-gear-fill', 'Admin Actions', number_format($aaAdminActions), $aaRange],
+              ['aa-red', 'bi-file-earmark-text-fill', 'System Changes', number_format($aaSystemChanges), $aaRange],
+              ['aa-red', 'bi-clock-fill', 'Recent Activity', $aaRecentActivity, $admins ? $stOnline . ' online now' : ''],
           ];
           ?>
           <section class="aa-tiles" aria-label="Activity metrics">
             <?php foreach ($aaTiles as $t): ?>
               <article class="aa-tile <?php echo vs_e($t[0]); ?>">
                 <span class="ico"><i class="bi <?php echo vs_e($t[1]); ?>" aria-hidden="true"></i></span>
-                <div><b><?php echo is_int($t[3]) ? number_format($t[3]) : vs_e($t[3]); ?></b><span><?php echo vs_e($t[2]); ?></span><small><?php echo vs_e($t[4]); ?></small></div>
+                <div><span><?php echo vs_e($t[2]); ?></span><b><?php echo vs_e($t[3]); ?></b><small><?php echo vs_e($t[4]); ?></small></div>
               </article>
             <?php endforeach; ?>
           </section>
@@ -625,7 +925,7 @@ include "header.php";
           <section class="panel mt-3" aria-label="Activity feed">
             <div class="panel-header">
               <div>
-                <h2 class="h5 mb-1 section-title"><i class="bi bi-list-ul" aria-hidden="true"></i><span>Activity</span></h2>
+                <h2 class="h5 mb-1 section-title"><i class="bi bi-list-ul" aria-hidden="true"></i><span>Activity Log</span></h2>
                 <p class="text-muted mb-0"><?php echo number_format($total); ?> result<?php echo $total === 1 ? '' : 's'; ?>, newest first.</p>
               </div>
               <form method="get" class="d-flex gap-2 flex-wrap">
@@ -665,36 +965,53 @@ include "header.php";
               <div class="table-responsive">
                 <table class="table align-middle mb-0">
                   <thead>
-                    <tr><th scope="col">When</th><th scope="col">Admin</th><th scope="col">Activity</th><th scope="col">Details</th><th scope="col">IP</th></tr>
+                    <tr><th scope="col">#</th><th scope="col">Admin</th><th scope="col">Action</th><th scope="col">Details</th><th scope="col">IP Address</th><th scope="col">Time</th></tr>
                   </thead>
                   <tbody>
-                    <?php foreach ($rows as $r):
+                    <?php foreach ($rows as $rowIndex => $r):
                         [$label, $badge] = $actionLabel((string)$r['action']);
                         $ts = strtotime((string)$r['created_at']);
                     ?>
                       <tr>
-                        <td class="text-muted small text-nowrap"><?php echo vs_e(date('M j, g:i A', $ts)); ?><div><?php echo vs_e($ago($ts)); ?></div></td>
+                        <td><strong><?php echo (int)(($page - 1) * $per + $rowIndex + 1); ?></strong></td>
                         <td>
-                          <div class="table-media">
-                            <img class="avatar-img avatar-sm" src="<?php echo vs_e(avatar_url((string)$r['admin_username'])); ?>" alt="" onerror="this.onerror=null;this.src='<?php echo vs_e($pmInitial((string)$r['admin_username'])); ?>';">
+                          <div class="table-media aa-admin-cell">
+                            <span class="aa-avatar" aria-hidden="true"><?php echo vs_e(mb_strtoupper(mb_substr(trim((string)$r['admin_username']) !== '' ? trim((string)$r['admin_username']) : 'A', 0, 2))); ?></span>
                             <strong class="content-title"><?php echo vs_e($r['admin_username']); ?></strong>
                           </div>
                         </td>
                         <td><span class="badge aa-pill aa-a-<?php echo vs_e(preg_replace('/[^a-z_]/', '', (string)$r['action'])); ?>"><i class="bi <?php echo vs_e($aaIcon[(string)$r['action']] ?? 'bi-dot'); ?>" aria-hidden="true"></i><?php echo vs_e($label); ?></span></td>
                         <td><?php echo vs_e($r['details']); ?></td>
                         <td class="text-muted small"><?php echo vs_e($r['ip']); ?></td>
+                        <td class="text-nowrap"><?php echo vs_e(date('M j, Y', $ts)); ?> &ndash; <?php echo vs_e(date('g:i A', $ts)); ?></td>
                       </tr>
                     <?php endforeach; ?>
                   </tbody>
                 </table>
               </div>
-              <?php if ($pages > 1): ?>
-                <div class="d-flex align-items-center justify-content-between gap-2 p-3">
-                  <span class="text-muted small">Page <?php echo (int)$page; ?> of <?php echo (int)$pages; ?></span>
-                  <div class="btn-group btn-group-sm">
-                    <?php if ($page > 1): ?><a class="btn btn-outline-secondary" href="<?php echo vs_e($qs(['page' => $page - 1])); ?>">Newer</a><?php endif; ?>
-                    <?php if ($page < $pages): ?><a class="btn btn-outline-secondary" href="<?php echo vs_e($qs(['page' => $page + 1])); ?>">Older</a><?php endif; ?>
-                  </div>
+              <?php if ($rows): ?>
+                <div class="d-flex align-items-center justify-content-between gap-2 p-3 aa-feed-footer">
+                  <span class="text-muted small">Showing <?php echo (int)(($page - 1) * $per + 1); ?> to <?php echo (int)min($page * $per, $total); ?> of <?php echo (int)$total; ?> activities</span>
+                  <?php if ($pages > 1): ?>
+                    <div class="btn-group btn-group-sm aa-pager">
+                      <?php
+                      $aaPagerPages = [];
+                      for ($pg = 1; $pg <= $pages; $pg++) {
+                          if ($pg <= 3 || $pg === $pages || abs($pg - $page) <= 1) {
+                              $aaPagerPages[] = $pg;
+                          }
+                      }
+                      $aaPreviousPage = 0;
+                      foreach ($aaPagerPages as $pg):
+                          if ($aaPreviousPage && $pg - $aaPreviousPage > 1): ?><span class="btn aa-pager-gap">...</span><?php endif;
+                          $aaPreviousPage = $pg;
+                          if ($pg === $page): ?><span class="btn active" aria-current="page"><?php echo (int)$pg; ?></span>
+                          <?php else: ?><a class="btn btn-outline-secondary" href="<?php echo vs_e($qs(['page' => $pg])); ?>"><?php echo (int)$pg; ?></a><?php endif;
+                      endforeach;
+                      ?>
+                      <?php if ($page < $pages): ?><a class="btn btn-outline-secondary" href="<?php echo vs_e($qs(['page' => $page + 1])); ?>">&rsaquo;</a><?php endif; ?>
+                    </div>
+                  <?php endif; ?>
                 </div>
               <?php endif; ?>
             <?php endif; ?>

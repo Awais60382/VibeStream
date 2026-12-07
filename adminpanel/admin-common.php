@@ -440,7 +440,7 @@ function vs_admin_pager(int $total, int $page, int $perPage, string $base, array
 function vs_admin_footer(string $inlineScripts = ''): void
 {
     echo '<footer class="admin-footer"><div class="container-fluid px-3 px-lg-4"><span>VibeStream Admin Panel · Developed by '
-        . '<a href="https://M.Awais.com" target="_blank" rel="noopener noreferrer">Muhammad Awais</a></span></div></footer>'
+        . '<a href="http://127.0.0.1:8000/index.php" target="_blank" rel="noopener noreferrer">Muhammad Awais</a></span></div></footer>'
         . '</div></div>';
     echo $inlineScripts;
     echo '<script src="./assets/js/bootstrap.bundle.min.js"></script>'

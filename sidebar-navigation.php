@@ -221,7 +221,6 @@ function vs_render_sidebar(string $active = 'home'): void
                 ['key' => 'home', 'label' => 'Home', 'href' => 'index.php', 'icon' => 'home'],
                 ['key' => 'shorts', 'label' => 'Shorts', 'href' => 'shorts.php', 'icon' => 'shorts'],
                 ['key' => 'watch', 'label' => 'Watch', 'href' => 'watch.php', 'icon' => 'watch'],
-                ['key' => 'announcements', 'label' => 'Announcements', 'href' => 'announcements.php', 'icon' => 'news'],
             ],
         ],
         ['id' => 'subscriptions-list'],
@@ -237,9 +236,9 @@ function vs_render_sidebar(string $active = 'home'): void
                 ['key' => 'liked', 'label' => 'Liked videos', 'href' => 'liked.php', 'icon' => 'liked'],
                 ['key' => 'subscriptions', 'label' => 'All subscriptions', 'href' => 'subscriptions.php', 'icon' => 'subscriptions'],
                 ['key' => 'live', 'label' => 'Live streams', 'href' => 'live.php', 'icon' => 'live'],
-                ['key' => 'membership', 'label' => 'Memberships', 'href' => 'memberships.php', 'icon' => 'membership'],
+                ['key' => 'membership', 'label' => 'Channel memberships', 'href' => 'memberships.php', 'icon' => 'membership'],
                 ['key' => 'creator-analytics', 'label' => 'Creator Analytics', 'href' => 'creator-analytics.php', 'icon' => 'analytics'],
-                ['key' => 'premium', 'label' => 'Premium', 'href' => 'premium.php', 'icon' => 'premium', 'color' => '#f5b942'],
+                ['key' => 'premium', 'label' => 'Premium', 'href' => 'premium.php', 'icon' => 'premium', 'color' => '#f54242'],
             ],
         ],
         ['id' => 'explore', 'title' => 'Explore', 'items' => $exploreItems, 'collapse' => 3],
@@ -309,6 +308,17 @@ function vs_render_sidebar(string $active = 'home'): void
     $isTrendingFilter = !$canFilterCategories
         && in_array($selectedTrend, array_column($exploreItems, 'category'), true);
     $premiumInfo = vs_sidebar_premium_info($username);
+    // Pages the owner put in maintenance mode (Platform Control > Sidebar pages) get a small red tag
+    $pmActive = [];
+    $pmFile = __DIR__ . '/page-maintenance.php';
+    if (is_file($pmFile)) {
+        try {
+            require_once $pmFile;
+            $pmActive = vs_pm_active();
+        } catch (Throwable $pmError) {
+            $pmActive = [];
+        }
+    }
     ?>
     <aside class="app-sidebar" id="appSidebar" aria-label="Main navigation">
         <div class="sidebar-top">
@@ -385,6 +395,11 @@ function vs_render_sidebar(string $active = 'home'): void
                     <a class="sidebar-link<?php echo $isActive ? ' active' : ''; ?><?php echo ($collapsible && $itemIndex >= $collapse) ? ' vs-extra' : ''; ?>" href="<?php echo htmlspecialchars(vs_sidebar_url($item['href'])); ?>"<?php echo $isActive ? ' aria-current="page"' : ''; ?>>
                         <span class="sidebar-icon"<?php echo $iconStyle; ?>><?php echo $iconHtml; ?></span>
                         <span class="sidebar-label"><?php echo htmlspecialchars($item['label']); ?></span>
+                        <?php
+                        $pmKey = strtolower(basename((string)parse_url((string)$item['href'], PHP_URL_PATH)));
+                        if ($item['key'] !== 'category' && empty($item['custom']) && isset($pmActive[$pmKey])): ?>
+                            <span class="sidebar-maint" title="This page is under maintenance">Maintenance</span>
+                        <?php endif; ?>
                     </a>
                 <?php endforeach; ?>
                 <?php if ($collapsible): ?>
@@ -466,9 +481,13 @@ function vs_sidebar_extras(string $chevron): void
     .app-sidebar .sidebar-gopremium .gp-crown { width: 40px; height: 34px; flex: 0 0 auto; filter: drop-shadow(0 0 8px rgba(255,201,51,.55)); }
     .app-sidebar .sidebar-gopremium strong { font-size: 19px; line-height: 1.1; color: #ffc933; }
     .app-sidebar .sidebar-gopremium p { margin: 0; font-size: 13.5px; line-height: 1.45; color: #e7defe; }
-    .app-sidebar .sidebar-gopremium .gp-btn { display: block; width: 100%; margin-top: 6px; padding: 10px 14px; border-radius: 999px; background: linear-gradient(90deg, #ff2a32, #b50d16); color: #fff; font-size: 14.5px; font-weight: 700; text-decoration: none; box-shadow: 0 0 16px -2px rgba(255,46,147,.6); }
+    .app-sidebar .sidebar-gopremium .gp-btn { display: block; width: 100%; margin-top: 6px; padding: 10px 14px; border-radius: 999px; background: linear-gradient(90deg, #ff2e93, #8a5cff); color: #fff; font-size: 14.5px; font-weight: 700; text-decoration: none; box-shadow: 0 0 16px -2px rgba(255,46,147,.6); }
     .app-sidebar .sidebar-gopremium .gp-btn:hover { filter: brightness(1.1); }
     .vs-premium .sidebar-gopremium { display: none; }
+
+    /* a page the owner put in maintenance mode */
+    .app-sidebar .sidebar-maint { flex: 0 0 auto; margin-left: auto; padding: 2px 8px; border-radius: 999px; background: #ff2a32; color: #fff; font-size: .65rem; font-weight: 800; letter-spacing: .04em; line-height: 1.5; }
+    html.vs-rail .app-sidebar .sidebar-maint { display: none; }
 
     /* Premium members: how long their plan has left */
     .app-sidebar .sidebar-premiumstatus { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 18px 8px 8px; padding: 18px 14px 16px; border: 1px solid rgba(255,201,51,.5); border-radius: 18px; background: radial-gradient(circle at 50% 125%, rgba(255,201,51,.28), transparent 62%), linear-gradient(160deg, rgba(48,20,110,.92), rgba(18,10,50,.96)); color: #fff; text-align: center; box-shadow: 0 0 26px -8px rgba(255,201,51,.45); }
@@ -484,7 +503,7 @@ function vs_sidebar_extras(string $chevron): void
 
     /* Current section: neon pink -> violet pill */
     .app-sidebar .sidebar-link.active {
-        background: linear-gradient(90deg, #ff2a32, #b50d16) !important;
+        background: linear-gradient(90deg, #ff2e93, #8a5cff) !important;
         color: #fff !important;
         font-weight: 700;
         position: relative;
@@ -492,7 +511,7 @@ function vs_sidebar_extras(string $chevron): void
     }
     .app-sidebar .sidebar-link.active .sidebar-label { font-weight: 700; }
     .app-sidebar .sidebar-link.active::before { display: none; }
-    :root[data-theme="light"] .app-sidebar .sidebar-link.active { background: linear-gradient(90deg, #ff2a32, #b50d16) !important; color: #fff !important; }
+    :root[data-theme="light"] .app-sidebar .sidebar-link.active { background: linear-gradient(90deg, #ff2e93, #8a5cff) !important; color: #fff !important; }
     .app-sidebar .sidebar-link.active .sidebar-icon { color: #fff !important; }
     </style>
     <script>

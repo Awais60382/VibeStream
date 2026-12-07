@@ -85,6 +85,9 @@ if (!function_exists('find_source')) {
 
 if (!function_exists('thumb_for')) {
     function thumb_for(array $row, $src, $realYt) {
+        if ((string)($row['id'] ?? '') === 'eM1sFpojw6w') {
+            return 'assets/thumbnails/one-second-shorts.svg?v=2';
+        }
         if ($realYt) return "https://i.ytimg.com/vi/{$realYt}/hqdefault.jpg";
         foreach (['thumbnail_url', 'thumbnail', 'thumb_url', 'thumb', 'image_url', 'image_path', 'image', 'img', 'poster_url', 'poster', 'cover_image', 'cover', 'preview_image', 'preview'] as $c) {
             $thumbnail = trim((string)($row[$c] ?? ''));
@@ -175,7 +178,7 @@ if (!function_exists('render_navbar')) {
                 </button>
                 <a class="brand" href="index.php">
                     <img class="site-brand-icon" src="<?php echo htmlspecialchars($siteLogoUrl); ?>" alt="">
-                    <span><?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span><?php echo function_exists('vs_brand_html') ? vs_brand_html($siteName) : htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></span>
                 </a>
             </div>
 

@@ -52,6 +52,16 @@ body .tc-admin.tc-admin .tc-export {
 }
 body .tc-admin.tc-admin .tc-export:hover { background:rgba(255,31,31,.22) !important; box-shadow:0 0 24px rgba(255,31,31,.6) !important; color:#ff6a6a !important; }
 
+/* phones: stack the hero, put the export button underneath */
+@media (max-width:700px) {
+  body .tc-admin.tc-admin .tc-page .tc-hero { flex-direction:column !important; text-align:center; gap:6px; padding:18px 16px 20px !important; min-height:0; }
+  body .tc-admin.tc-admin .tc-hero::before { width:104px; height:104px; }
+  body .tc-admin.tc-admin .tc-hero h1 { font-size:42px !important; }
+  body .tc-admin.tc-admin .tc-hero p { font-size:14px !important; }
+  body .tc-admin.tc-admin .tc-hero p::after { width:24px; height:20px; margin-left:8px; vertical-align:-3px; }
+  body .tc-admin.tc-admin .tc-export { position:static !important; margin-top:8px !important; }
+}
+
 /* ---------- layout: list first, summary cards underneath ---------- */
 body .tc-admin.tc-admin .tc-layout { grid-template-columns:minmax(0,1fr) !important; }
 body .tc-admin.tc-admin .tc-side { order:2 !important; display:grid !important; grid-template-columns:minmax(0,2fr) minmax(0,1fr) !important; gap:16px; }
@@ -155,6 +165,18 @@ body .tc-admin.tc-admin .tc-period-warning { background:rgba(255,31,31,.06) !imp
   body .tc-admin.tc-admin .tc-view:hover { background:rgba(255,31,31,.2) !important; box-shadow:0 0 18px rgba(255,31,31,.5) !important; }
   body .tc-admin.tc-admin .tc-view .tc-icon { display:none !important; }
   body .tc-admin.tc-admin .tc-view::after { content:""; width:14px; height:14px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E") center/contain no-repeat; }
+}
+
+@media (min-width:901px) and (max-width:1279px) {
+  body .tc-admin.tc-admin .tc-table tbody tr { grid-template-columns:76px minmax(0,1fr) 138px 138px auto !important; }
+  body .tc-admin.tc-admin .tc-table td:nth-child(4), body .tc-admin.tc-admin .tc-table td:nth-child(5) { grid-template-columns:26px auto; column-gap:8px; padding:6px 10px !important; }
+  body .tc-admin.tc-admin .tc-table td:nth-child(4)::before, body .tc-admin.tc-admin .tc-table td:nth-child(5)::before { width:24px; height:24px; }
+  body .tc-admin.tc-admin .tc-table td:nth-child(4) > *, body .tc-admin.tc-admin .tc-table td:nth-child(5) > * { font-size:19px !important; }
+  body .tc-admin.tc-admin .tc-table td:nth-child(4)::after, body .tc-admin.tc-admin .tc-table td:nth-child(5)::after { font-size:12px; }
+  body .tc-admin.tc-admin .tc-details { display:none !important; }
+  body .tc-admin.tc-admin .tc-view { padding:0 14px !important; font-size:13px !important; }
+  body .tc-admin.tc-admin .tc-avatar { width:52px !important; height:52px !important; }
+  body .tc-admin.tc-admin .tc-name strong { font-size:17px !important; }
 }
 
 /* ---------- badges, growth, avatars (all sizes) ---------- */

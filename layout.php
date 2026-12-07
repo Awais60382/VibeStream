@@ -77,7 +77,7 @@ if (!function_exists('render_navbar')) {
                 </button>
                 <a class="brand" href="index.php">
                     <img class="site-brand-icon" src="<?php echo htmlspecialchars($siteLogoUrl); ?>" alt="">
-                    <span><?= htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8') ?></span>
+                    <span><?= function_exists('vs_brand_html') ? vs_brand_html($siteName) : htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8') ?></span>
                 </a>
                 <form class="nav-search" action="index.php" method="get" role="search">
                     <input type="text" name="q" id="search-input" placeholder="Search videos" aria-label="Search videos" autocomplete="off">

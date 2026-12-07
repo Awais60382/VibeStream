@@ -982,7 +982,7 @@ html body ::selection{background:rgba(255,42,50,.45);color:#fff}
 </script>
 <footer class="admin-footer">
   <div class="container-fluid px-3 px-lg-4">
-    <span>Developed by <a href="https://M.Awais.com" target="_blank" rel="noopener">Muhammad Awais</a></span>
+    <span>Developed by <a href="http://127.0.0.1:8000/index.php" target="_blank" rel="noopener noreferrer">Muhammad Awais</a></span>
   </div>
 </footer>
 </div>

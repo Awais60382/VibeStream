@@ -13,11 +13,14 @@
 
   var KEEP = {
     "index.php": "Home",
-    "Users.php": "Users",
+    "videos.php": "Videos",
+    "users.php": "Users",
     "messages.php": "Messages",
+    "premium.php": "Premium",
+    "profile.php": "Profile",
     "announcements.php": "Announcements",
     "app-settings.php": "Settings",
-    "platform-control.php": "Controlls",
+    "platform-control.php": "Controls",
   };
 
   var desktop = window.matchMedia("(min-width: 992px)");
@@ -26,12 +29,13 @@
   function markLinks() {
     var links = document.querySelectorAll(".admin-sidebar .sidebar-nav .nav-link");
     Array.prototype.forEach.call(links, function (link) {
-      var href = (link.getAttribute("href") || "").split("#")[0].split("?")[0];
+      var href = (link.getAttribute("href") || "").split(/[?#]/, 1)[0].replace(/\\/g, "/");
+      var fileName = href.slice(href.lastIndexOf("/") + 1).toLowerCase();
       var navText = link.querySelector(".nav-text");
       var fullLabel = navText ? navText.textContent.replace(/\s+/g, " ").trim() : "";
       var isActive = link.classList.contains("active") || link.getAttribute("aria-current") === "page";
-      if (Object.prototype.hasOwnProperty.call(KEEP, href) || isActive) {
-        var railLabel = KEEP[href] || fullLabel || "Current";
+      if (Object.prototype.hasOwnProperty.call(KEEP, fileName) || isActive) {
+        var railLabel = KEEP[fileName] || fullLabel || "Current";
         link.classList.add("vs-arail-keep");
         link.classList.remove("vs-arail-hide");
         link.setAttribute("data-rail-label", railLabel);

@@ -5,6 +5,16 @@
  * YOUTUBE_API_KEY environment variable or youtube-config.php and never reaches the browser.
  */
 
+/** Remembers why the last YouTube call failed, so the UI can show a real reason. */
+function vs_yt_error(?string $set = null): string
+{
+    static $last = '';
+    if ($set !== null) {
+        $last = $set;
+    }
+    return $last;
+}
+
 function vs_yt_key(): string
 {
     $env = getenv('YOUTUBE_API_KEY');
@@ -23,31 +33,51 @@ function vs_yt_video_id(string $url): string
     return '';
 }
 
-/** GET a URL and decode JSON; null on any failure. */
+/** GET a URL and decode JSON; null on any failure (reason via vs_yt_error()). */
 function vs_yt_http(string $url): ?array
 {
     $body = false;
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 6, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_FOLLOWLOCATION => false]);
+        $opts = [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8, CURLOPT_CONNECTTIMEOUT => 5, CURLOPT_FOLLOWLOCATION => false];
+        // XAMPP on Windows often has no CA bundle: use a cacert.pem placed next to this file if there is one.
+        if (is_file(__DIR__ . '/cacert.pem')) {
+            $opts[CURLOPT_CAINFO] = __DIR__ . '/cacert.pem';
+        }
+        curl_setopt_array($ch, $opts);
         $body = curl_exec($ch);
         if ($body === false) {
-            error_log('youtube-api.php curl: ' . curl_error($ch));
+            $err = curl_error($ch);
+            error_log('youtube-api.php curl: ' . $err);
+            $hint = stripos($err, 'certificate') !== false
+                ? ' (PHP has no CA certificate bundle: download cacert.pem from curl.se/docs/caextract.html, save it next to youtube-api.php or set curl.cainfo in php.ini, then restart Apache.)'
+                : '';
+            vs_yt_error('This server could not reach YouTube: ' . $err . $hint);
         }
         curl_close($ch);
     } else {
-        $ctx = stream_context_create(['http' => ['timeout' => 6]]);
+        $ctx = stream_context_create(['http' => ['timeout' => 8, 'ignore_errors' => true]]);
         $body = @file_get_contents($url, false, $ctx);
+        if ($body === false) {
+            vs_yt_error('This server could not reach YouTube. Enable the curl extension (extension=curl) or allow_url_fopen in php.ini and restart Apache.');
+        }
     }
     if (!is_string($body) || $body === '') {
+        if (vs_yt_error() === '') {
+            vs_yt_error('YouTube returned an empty response.');
+        }
         return null;
     }
     $data = json_decode($body, true);
     if (!is_array($data)) {
+        vs_yt_error('YouTube returned an unreadable response.');
         return null;
     }
     if (isset($data['error'])) {
-        error_log('youtube-api.php: ' . (string)($data['error']['message'] ?? 'API error'));
+        $msg = (string)($data['error']['message'] ?? 'API error');
+        $reason = (string)($data['error']['errors'][0]['reason'] ?? '');
+        error_log('youtube-api.php: ' . $msg);
+        vs_yt_error('YouTube API said: ' . $msg . ($reason !== '' ? ' [' . $reason . ']' : ''));
         return null;
     }
     return $data;
@@ -60,11 +90,14 @@ function vs_yt_http(string $url): ?array
  */
 function vs_yt_video_details(string $videoId, int $ttl = 45): ?array
 {
+    vs_yt_error('');
     if (!preg_match('/^[A-Za-z0-9_-]{11}$/', $videoId)) {
+        vs_yt_error('That is not a valid YouTube video ID.');
         return null;
     }
     $key = vs_yt_key();
     if ($key === '') {
+        vs_yt_error('No YouTube API key found. Create youtube-config.php next to this file containing: <?php return ["api_key" => "YOUR_KEY"];');
         return null;
     }
     $dir = __DIR__ . '/cache/yt';
@@ -79,8 +112,12 @@ function vs_yt_video_details(string $videoId, int $ttl = 45): ?array
         'https://www.googleapis.com/youtube/v3/videos?part=snippet,liveStreamingDetails,statistics&id='
         . rawurlencode($videoId) . '&key=' . rawurlencode($key)
     );
+    if ($data === null) {
+        return null;
+    }
     $item = $data['items'][0] ?? null;
     if (!is_array($item)) {
+        vs_yt_error('YouTube found no video with that ID. It may be private, deleted, or the live stream has not been created yet.');
         return null;
     }
     $sn = $item['snippet'] ?? [];

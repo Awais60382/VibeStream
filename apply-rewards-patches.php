@@ -6,7 +6,7 @@
  *   php apply-rewards-patches.php C:\xampp\htdocs\vibestream
  *   php apply-rewards-patches.php --dry      (only shows what it would change)
  *
- * Edits: watch.php + shorts.php (daily quests and the "+N points" pop-up),
+ * Edits: watch.php + shorts.php (daily quests and the "+N points" pop-up, red "Stream" in the logo),
  *        comment-store.php + profile.php + index.php + user-menu.php (level badges).
  * Safe to run again: finished edits are skipped, and an older version of the quest edits in watch.php is upgraded.
  * Each changed file is first copied to <name>.bak-rewards.
@@ -123,9 +123,24 @@ if ($action === 'quest_watch') {
         $commentResult = vs_comments_handle_action($conn, (string)$action, (string)$vid);
 T;
 
+$brand_php_old = <<<'T'
+<span><?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></span>
+T;
+$brand_php_new = <<<'T'
+<span><?php echo function_exists('vs_brand_html') ? vs_brand_html($siteName) : htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></span>
+T;
+$brand_short_old = <<<'T'
+<span><?= htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8') ?></span>
+T;
+$brand_short_new = <<<'T'
+<span><?= function_exists('vs_brand_html') ? vs_brand_html($siteName) : htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8') ?></span>
+T;
+
 /* Each edit: [name, marker (text that exists once it is done), [[find, replace], ...]]. The first pair whose find text occurs exactly once is used. */
 $patches = [
     'watch.php' => [
+        ['red Stream in the logo', 'vs_brand_html', [[$brand_php_old, $brand_php_new]]],
+
         ['require premium-store', $REQ_MARK, [["require_once __DIR__ . '/premium-popup.php';", "require_once __DIR__ . '/premium-popup.php';\n" . $REQ]]],
         ['like quest', '$questPoints = vs_rewards_quest_try(\'like\'', [[$like_old, $like_new], [$like_anchor, $like_anchor . "\n                " . $like_new]]],
         ['like reply carries points', '(int)($questPoints ?? 0)', [[$like_json_anchor, $like_json_new]]],
@@ -136,6 +151,8 @@ $patches = [
         ['points pop-up script', 'quest-toast.js', [[$script_watch_old, $script_watch_new]]],
     ],
     'shorts.php' => [
+        ['red Stream in the logo', 'vs_brand_html', [[$brand_php_old, $brand_php_new]]],
+
         ['require premium-store', $REQ_MARK, [["require_once __DIR__ . '/csrf.php';", "require_once __DIR__ . '/csrf.php';\n" . $REQ]]],
         ['like quest', '$questPoints = function_exists', [[$like_anchor, $s_like_new]]],
         ['like reply carries points', '(int)($questPoints ?? 0)', [[$s_like_json_old, $s_like_json_new]]],
@@ -143,6 +160,12 @@ $patches = [
         ['comment reply carries points', '(int)($questPointsC ?? 0)', [[$cm_json_anchor, $cm_json_new]]],
         ['watch quest action', "'quest_watch'", [[$s_action_anchor, $s_action_new]]],
         ['points pop-up script', 'quest-toast.js', [[$script_short_old, $script_short_new]]],
+    ],
+    'header.php' => [
+        ['red Stream in the logo', 'vs_brand_html', [[$brand_php_old, $brand_php_new]]],
+    ],
+    'layout.php' => [
+        ['red Stream in the logo', 'vs_brand_html', [[$brand_short_old, $brand_short_new]]],
     ],
     'comment-store.php' => [
         ['require premium-store', $REQ_MARK, [["require_once __DIR__ . '/notifications-store.php';", "require_once __DIR__ . '/notifications-store.php';\n" . $REQ]]],
@@ -154,6 +177,8 @@ $patches = [
         ['level pill on channel name', 'vs_rewards_user_level_html($profileUser', [["<?php echo function_exists('vs_vip_badge_html') ? vs_vip_badge_html(\$profileUser) : ''; ?></h1>", "<?php echo function_exists('vs_vip_badge_html') ? vs_vip_badge_html(\$profileUser) : ''; ?><?php echo function_exists('vs_rewards_user_level_html') ? vs_rewards_user_level_html(\$profileUser, 13) : ''; ?></h1>"]]],
     ],
     'index.php' => [
+        ['red Stream in the logo', 'vs_brand_html', [[$brand_php_old, $brand_php_new]]],
+
         ['prefetch levels', 'vs_rewards_level_prefetch', [["\$renderVideo = function (array \$row) {", "if (function_exists('vs_rewards_level_prefetch')) { vs_rewards_level_prefetch(array_map(static function (\$r) { return trim((string)(\$r['username'] ?? \$r['channel_name'] ?? '')); }, \$videos)); }\n                    \$renderVideo = function (array \$row) {"]]],
         ['level pill on video cards', 'vs_rewards_user_level_html($uploader', [["<a class=\"channel-name\" href=\"profile.php?u=<?php echo rawurlencode(\$uploader); ?>\"><?php echo \$username; ?></a>", "<a class=\"channel-name\" href=\"profile.php?u=<?php echo rawurlencode(\$uploader); ?>\"><?php echo \$username; ?></a><?php echo function_exists('vs_rewards_user_level_html') ? vs_rewards_user_level_html(\$uploader, 9) : ''; ?>"]]],
     ],

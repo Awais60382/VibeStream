@@ -80,6 +80,67 @@ foreach ($rows as $row) {
 }
 $total = count($rows);
 
+/* ---------- Bulk category change + export of selected rows ---------- */
+$bulkCatCol = vs_pick($vCols, ['category']);
+$bulkCategories = [];
+if ($bulkCatCol) {
+    // Same list the upload page uses (only if it is already loaded here), plus every category already in use
+    if (function_exists('vs_default_categories')) {
+        try {
+            foreach ((array)vs_default_categories() as $bulkC) {
+                $bulkC = strtolower(trim((string)$bulkC));
+                if ($bulkC !== '') { $bulkCategories[$bulkC] = $bulkC; }
+            }
+        } catch (Throwable $e) {
+            // fall back to the categories already in use
+        }
+    }
+    foreach ($allContent as $bulkRow) {
+        $bulkC = strtolower(trim((string)($bulkRow[$bulkCatCol] ?? '')));
+        if ($bulkC !== '') { $bulkCategories[$bulkC] = $bulkC; }
+    }
+    ksort($bulkCategories);
+}
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['bulk_category'])) {
+    if (!hash_equals((string)$_SESSION['vs_csrf'], (string)($_POST['csrf'] ?? ''))) {
+        http_response_code(400);
+        exit('Your session expired. Go back, reload the page and try again.');
+    }
+    $bulkNew = strtolower(trim((string)($_POST['category'] ?? '')));
+    // only rows of this page's kind (and uploader filter) can be changed
+    $bulkAllowed = array_map('strval', array_column($rows, 'id'));
+    $bulkIds = array_slice(array_values(array_intersect(array_map('strval', (array)($_POST['ids'] ?? [])), $bulkAllowed)), 0, 500);
+    $bulkDone = 0;
+    if ($bulkCatCol && isset($bulkCategories[$bulkNew]) && strlen($bulkNew) <= 40 && $bulkIds) {
+        try {
+            $bulkSt = $pdo->prepare('UPDATE videos SET ' . vs_q($bulkCatCol) . ' = ? WHERE id = ?');
+            foreach ($bulkIds as $bulkId) {
+                $bulkSt->execute([$bulkNew, $bulkId]);
+                $bulkDone += $bulkSt->rowCount();
+            }
+        } catch (Throwable $e) {
+            error_log('Bulk category change: ' . $e->getMessage());
+        }
+    }
+    $bulkBack = ['moved' => $bulkDone, 'cat' => $bulkNew];
+    if ($uploader !== '') { $bulkBack = ['uploader' => $uploader] + $bulkBack; }
+    header('Location: ' . $pageFile . '?' . http_build_query($bulkBack));
+    exit;
+}
+$exportRows = [];
+foreach ($rows as $row) {
+    $exportRows['k' . (string)$row['id']] = [   // 'k' prefix keeps this an object, not a list
+        (string)$row['id'],
+        (string)($row['title'] ?? ''),
+        trim((string)($row['username'] ?? '')) !== '' ? trim((string)$row['username']) : 'Admin',
+        (int)($row['views'] ?? 0),
+        max(0, (int)($row['likes'] ?? 0)),
+        (int)($commentCounts[(string)$row['id']] ?? 0),
+        $bulkCatCol ? (string)($row[$bulkCatCol] ?? '') : '',
+        ($dateCol && !empty($row[$dateCol])) ? date('Y-m-d', strtotime((string)$row[$dateCol])) : '',
+    ];
+}
+
 // Extra data for the redesigned list
 $statusCol = vs_pick($vCols, ['status', 'visibility', 'state']);
 
@@ -640,6 +701,14 @@ $h = static function ($s): string {
           <?php if (isset($dbError)): ?>
             <div class="alert alert-danger mt-3"><?php echo $h($dbError); ?></div>
           <?php endif; ?>
+          <?php if (isset($_GET['moved'])): ?>
+            <div class="alert alert-<?php echo (int)$_GET['moved'] > 0 ? 'success' : 'warning'; ?> mt-3">
+              <?php echo (int)$_GET['moved'] > 0
+                  ? (int)$_GET['moved'] . ' ' . $h($nouns) . ' moved to &ldquo;' . $h(ucfirst((string)($_GET['cat'] ?? ''))) . '&rdquo;.'
+                  : 'Nothing was changed (they were already in that category, or the category is not valid).'; ?>
+            </div>
+          <?php endif; ?>
+          <style>.mv-bulktools{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}.mv-bulktools[hidden]{display:none}.mv-bulktools .mv-select{min-width:190px}.mv-bulk[disabled]{opacity:.5;cursor:not-allowed}</style>
 
           <!-- ═══════ STAT CARDS ═══════ -->
           <section class="mv-stats" aria-label="<?php echo $Nouns; ?> engagement">
@@ -696,6 +765,23 @@ $h = static function ($s): string {
             </div>
             <div class="mv-search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="cpSearch" placeholder="Search <?php echo $nouns; ?>..." aria-label="Search <?php echo $nouns; ?>"></div>
             <button type="button" class="mv-bulk" id="cpBulk" hidden><i class="bi bi-trash" aria-hidden="true"></i> Delete selected (<span id="cpBulkN">0</span>)</button>
+            <span class="mv-bulktools" id="cpTools" hidden>
+              <?php if ($bulkCatCol && $bulkCategories): ?>
+                <select class="mv-select" id="cpCatPick" aria-label="Move selected <?php echo $h($nouns); ?> to a category">
+                  <option value="">Move selected to&hellip;</option>
+                  <?php foreach ($bulkCategories as $bulkKey => $bulkLabel): ?>
+                    <option value="<?php echo $h($bulkKey); ?>"><?php echo $h(ucfirst($bulkLabel)); ?></option>
+                  <?php endforeach; ?>
+                </select>
+                <button type="button" class="mv-bulk" id="cpCatGo" disabled>Move</button>
+              <?php endif; ?>
+              <button type="button" class="mv-bulk" id="cpExport"><i class="bi bi-download" aria-hidden="true"></i> Export selected</button>
+            </span>
+            <form id="cpCatForm" method="post" action="<?php echo $h($pageFile . ($uploader !== '' ? '?uploader=' . urlencode($uploader) : '')); ?>" hidden>
+              <input type="hidden" name="csrf" value="<?php echo $h($_SESSION['vs_csrf']); ?>">
+              <input type="hidden" name="bulk_category" value="1">
+              <input type="hidden" name="category" id="cpCatVal" value="">
+            </form>
           </section>
 
           <!-- ═══════ TABLE ═══════ -->
@@ -761,7 +847,7 @@ $h = static function ($s): string {
                     </td>
                     <td>
                       <div class="cp-title"><?php echo $h($title !== '' ? $title : 'Untitled'); ?></div>
-                      <div class="cp-id">ID: <?php echo $h($idStr); ?><?php echo $dateVal !== '' ? ' &bull; ' . $h($dateVal) : ''; ?></div>
+                      <div class="cp-id">ID: <?php echo $h($idStr); ?><?php echo $dateVal !== '' ? ' &bull; ' . $h($dateVal) : ''; ?><?php echo ($bulkCatCol && trim((string)($row[$bulkCatCol] ?? '')) !== '') ? ' &bull; ' . $h(ucfirst(strtolower(trim((string)$row[$bulkCatCol])))) : ''; ?></div>
                     </td>
                     <td>
                       <a class="cp-who" href="<?php echo $pageFile; ?>?uploader=<?php echo urlencode(mb_strtolower($who, 'UTF-8')); ?>">
@@ -1037,7 +1123,7 @@ $h = static function ($s): string {
 
       <footer class="admin-footer">
         <div class="container-fluid px-3 px-lg-4">
-          <span>Developed by <a href="https://M.Awais.com" target="_blank" rel="noopener">Muhammad Awais</a></span>
+          <span>Developed by <a href="http://127.0.0.1:8000/index.php" target="_blank" rel="noopener noreferrer">Muhammad Awais</a></span>
         </div>
       </footer>
     </div>
@@ -1089,11 +1175,12 @@ $h = static function ($s): string {
     });
 
     // row selection
-    var all = document.getElementById('cpAll'), bulk = document.getElementById('cpBulk'), bulkN = document.getElementById('cpBulkN');
+    var all = document.getElementById('cpAll'), bulk = document.getElementById('cpBulk'), bulkN = document.getElementById('cpBulkN'), tools = document.getElementById('cpTools');
     function picks() { return Array.prototype.slice.call(body.querySelectorAll('.cp-pick:checked')); }
     function updateBulk() {
       var n = picks().length;
       bulk.hidden = n === 0;
+      tools.hidden = n === 0;
       bulkN.textContent = n;
       var visible = rows.filter(function (r) { return !r.hidden; });
       all.checked = visible.length > 0 && visible.every(function (r) { return r.querySelector('.cp-pick').checked; });
@@ -1120,6 +1207,44 @@ $h = static function ($s): string {
         fd.append('delete_video', '1');
         fetch('code.php', { method: 'POST', body: fd, credentials: 'same-origin' }).then(next, next);
       })();
+    });
+
+    // move selected to a category
+    var catPick = document.getElementById('cpCatPick'), catGo = document.getElementById('cpCatGo');
+    if (catPick && catGo) {
+      catPick.addEventListener('change', function () { catGo.disabled = !catPick.value; });
+      catGo.addEventListener('click', function () {
+        var chosen = picks();
+        if (!chosen.length || !catPick.value) { return; }
+        if (!window.confirm('Move ' + chosen.length + ' selected ' + noun + ' to "' + catPick.options[catPick.selectedIndex].text + '"?')) { return; }
+        var f = document.getElementById('cpCatForm');
+        document.getElementById('cpCatVal').value = catPick.value;
+        chosen.forEach(function (c) {
+          var i = document.createElement('input');
+          i.type = 'hidden'; i.name = 'ids[]'; i.value = c.value;
+          f.appendChild(i);
+        });
+        f.submit();
+      });
+    }
+
+    // export selected as a CSV file
+    var exportData = <?php echo json_encode($exportRows, JSON_HEX_TAG | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
+    document.getElementById('cpExport').addEventListener('click', function () {
+      var lines = [['ID', 'Title', 'Uploader', 'Views', 'Likes', 'Comments', 'Category', 'Date']];
+      picks().forEach(function (c) { if (exportData['k' + c.value]) { lines.push(exportData['k' + c.value]); } });
+      function cell(v) {
+        if (typeof v === 'string' && /^[=+\-@\t\r]/.test(v)) { v = "'" + v; }   // stops spreadsheets running a title as a formula
+        return '"' + String(v).replace(/"/g, '""') + '"';
+      }
+      var csv = '\ufeff' + lines.map(function (r) { return r.map(cell).join(','); }).join('\r\n');
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = noun + '-export-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
     });
 
     // copy ID

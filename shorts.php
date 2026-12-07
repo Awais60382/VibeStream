@@ -108,7 +108,7 @@ if (!function_exists('render_navbar')) {
                 </button>
                 <a class="brand" href="index.php">
                     <img class="site-brand-icon" src="<?php echo htmlspecialchars($siteLogoUrl); ?>" alt="">
-                    <span><?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span><?php echo function_exists('vs_brand_html') ? vs_brand_html($siteName) : htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></span>
                 </a>
                 <form class="nav-search" action="index.php" method="get" role="search">
                     <input type="text" name="q" id="search-input" placeholder="Search videos" aria-label="Search videos" autocomplete="off">
@@ -352,6 +352,7 @@ if (!function_exists('vs_random_pick_video')) {
 }
 
 $id = trim($_GET['id'] ?? '');
+$customShortThumbnail = $id === 'eM1sFpojw6w' ? 'assets/thumbnails/one-second-shorts.svg?v=2' : '';
 $video = null;
 
 if ($id !== '') {
@@ -546,6 +547,7 @@ header('Pragma: no-cache');
         }
     }
     if ($ogImage === '') $ogImage = $ogBase . 'branding-icon.php';
+    if ($customShortThumbnail !== '') $ogImage = $ogBase . $customShortThumbnail;
     $ogDesc = trim(preg_replace('/\s+/', ' ', (string)$description));
     if ($ogDesc === '') $ogDesc = vs_branding_app_description();
     if (mb_strlen($ogDesc) > 200) $ogDesc = mb_substr($ogDesc, 0, 197) . '...';
@@ -842,6 +844,7 @@ header('Pragma: no-cache');
         @keyframes slideInUp { from { transform: translateY(55%); opacity: 0; } }
         @keyframes slideInDown { from { transform: translateY(-55%); opacity: 0; } }
         .player-loader { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: #000; pointer-events: none; transition: opacity .15s ease; }
+        .player-loader.has-thumb { background-position: center; background-size: cover; }
         .player-loader::after { content: ''; width: 46px; height: 46px; border-radius: 50%; border: 4px solid rgba(255,255,255,.2); border-top-color: #fff; animation: loaderSpin .8s linear infinite; }
         .player-loader.done { opacity: 0; }
         @keyframes loaderSpin { to { transform: rotate(360deg); } }
@@ -1166,7 +1169,7 @@ html[data-theme="light"] {
                                     <div class="tap-layer<?= $yt ? ' yt' : '' ?>" id="tapLayer"></div>
                                     <div class="tap-burst" id="tapBurst"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></div>
                                     <div class="tap-flash" id="tapFlash"></div>
-                                    <div class="player-loader" id="playerLoader"></div>
+                                    <div class="player-loader<?= $customShortThumbnail !== '' ? ' has-thumb' : '' ?>" id="playerLoader"<?php if ($customShortThumbnail !== ''): ?> style="background-image:linear-gradient(rgba(0,0,0,.2),rgba(0,0,0,.2)),url('<?= htmlspecialchars($customShortThumbnail, ENT_QUOTES, 'UTF-8') ?>')"<?php endif; ?>></div>
                                     <div class="short-progress"><i id="progressFill"></i></div>
                                 <?php endif; ?>
 
@@ -1783,6 +1786,22 @@ html[data-theme="light"] {
                 else if (k === 'm') toggleMute();
                 else if (k === 'l' && likeEl && !likeEl.disabled) likeEl.click();
             });
+
+            // Watch quest: count a short as watched after 8 seconds of real playback (signed-in members only)
+            (function () {
+                if (!VIDEO_ID || !<?= json_encode(!empty($_SESSION['username'])) ?>) return;
+                let seconds = 0, sent = false;
+                const timer = setInterval(() => {
+                    const playing = vid ? (!vid.paused && !vid.ended) : ytState === 1;
+                    if (!playing) return;
+                    seconds += 1;
+                    if (seconds >= 8 && !sent) {
+                        sent = true;
+                        clearInterval(timer);
+                        send('quest_watch');
+                    }
+                }, 1000);
+            })();
 
             pill.addEventListener('click', () => unmute(true));
             ['pointerdown', 'keydown', 'touchend'].forEach((ev) => {

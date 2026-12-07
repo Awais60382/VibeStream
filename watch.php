@@ -75,6 +75,9 @@ if (!function_exists('find_source')) {
 
 if (!function_exists('thumb_for')) {
     function thumb_for(array $row, $src, $realYt) {
+        if ((string)($row['id'] ?? '') === 'eM1sFpojw6w') {
+            return 'assets/thumbnails/one-second-shorts.svg?v=2';
+        }
         foreach (['thumbnail_url', 'thumbnail', 'thumb_url', 'thumb', 'image_url', 'image', 'image_path', 'img', 'poster_url', 'poster', 'cover_image', 'cover', 'preview_image', 'preview'] as $c) {
             $thumbnail = trim((string)($row[$c] ?? ''));
             if ($thumbnail !== '') return $thumbnail;
@@ -123,7 +126,7 @@ if (!function_exists('render_navbar')) {
                 </button>
                 <a class="brand" href="index.php">
                     <img class="site-brand-icon" src="<?php echo htmlspecialchars($siteLogoUrl); ?>" alt="">
-                    <span><?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></span>
+                    <span><?php echo function_exists('vs_brand_html') ? vs_brand_html($siteName) : htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></span>
                 </a>
             </div>
 
@@ -1535,7 +1538,11 @@ html[data-theme="light"] {
                                         <button class="btn-pill" type="button" id="pip-btn" aria-pressed="false" title="Picture-in-picture">Picture-in-picture</button>
                                     <?php endif; ?>
                                     <?php if ($is_direct): ?>
-                                        <a class="btn-pill" id="download-btn" href="<?php echo htmlspecialchars($src); ?>" download>Download</a>
+                                        <?php if (vs_viewer_is_vip($conn ?? null)): ?>
+                                            <a class="btn-pill" id="download-btn" href="download.php?id=<?php echo rawurlencode((string)$id); ?>">Download</a>
+                                        <?php else: ?>
+                                            <a class="btn-pill" id="download-btn" href="premium.php" title="Premium members can download uploaded videos">Get Premium to Download</a>
+                                        <?php endif; ?>
                                     <?php else: ?>
                                         <button class="btn-pill" type="button" id="download-btn" disabled title="Downloads are available for uploaded videos">Download</button>
                                     <?php endif; ?>

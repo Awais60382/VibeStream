@@ -1,0 +1,17 @@
+{
+    "admins": {
+        "muhammadawais": {
+            "name": "MuhammadAwais",
+            "start": "22:50",
+            "end": "23:00",
+            "days": [
+                1,
+                2,
+                3,
+                4,
+                5
+            ],
+            "grace": 10
+        }
+    }
+}

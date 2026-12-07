@@ -3,6 +3,7 @@ require_once __DIR__ . '/admin-bootstrap.php';
 require_once __DIR__ . '/ui_helpers.php'; 
 require_once __DIR__ . '/../avatar.php';
 require_once __DIR__ . '/owner-guard.php';
+require_once __DIR__ . '/two-factor.php';
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -84,6 +85,118 @@ if (!function_exists('vs_profile_rename_everywhere')) {
     }
 }
 
+/** True when $given matches the password currently stored for this account. */
+if (!function_exists('vs_profile_current_password_ok')) {
+    function vs_profile_current_password_ok(PDO $pdo, string $passCol, string $matchCol, $matchVal, string $given): bool
+    {
+        if ($given === '') {
+            return false;
+        }
+        try {
+            $st = $pdo->prepare('SELECT ' . vs_q($passCol) . ' FROM `users` WHERE ' . vs_q($matchCol) . ' = ? LIMIT 1');
+            $st->execute([$matchVal]);
+            $stored = (string)$st->fetchColumn();
+        } catch (Throwable $e) {
+            return false;
+        }
+        if ($stored === '') {
+            return false;
+        }
+        foreach (array_unique([$given, trim($given)]) as $try) {
+            if (password_verify($try, $stored)) {
+                return true;
+            }
+            // old accounts that were saved before password_hash was used
+            if (hash_equals($stored, $try)) {
+                return true;
+            }
+            if (strlen($stored) === 32 && hash_equals(strtolower($stored), md5($try))) {
+                return true;
+            }
+            if (strlen($stored) === 40 && hash_equals(strtolower($stored), sha1($try))) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+/** Makes sure a column exists on `users` (adds it when missing). */
+if (!function_exists('vs_profile_ensure_col')) {
+    function vs_profile_ensure_col(PDO $pdo, string $col, string $ddl): bool
+    {
+        try {
+            $q = $pdo->query('SHOW COLUMNS FROM `users` LIKE ' . $pdo->quote($col));
+            if ($q && $q->fetch()) {
+                return true;
+            }
+            $pdo->exec('ALTER TABLE `users` ADD COLUMN `' . $col . '` ' . $ddl);
+            return true;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+}
+
+/** "Chrome on Windows" from a browser user-agent string. */
+if (!function_exists('vs_profile_ua_label')) {
+    function vs_profile_ua_label(string $ua): string
+    {
+        if ($ua === '') {
+            return '';
+        }
+        $browser = 'Browser';
+        foreach (['Edg' => 'Edge', 'OPR' => 'Opera', 'Firefox' => 'Firefox', 'Chrome' => 'Chrome', 'Safari' => 'Safari'] as $needle => $label) {
+            if (stripos($ua, $needle) !== false) {
+                $browser = $label;
+                break;
+            }
+        }
+        $os = '';
+        foreach (['Windows' => 'Windows', 'Android' => 'Android', 'iPhone' => 'iPhone', 'iPad' => 'iPad', 'Mac OS' => 'Mac', 'Linux' => 'Linux'] as $needle => $label) {
+            if (stripos($ua, $needle) !== false) {
+                $os = $label;
+                break;
+            }
+        }
+        return $os !== '' ? $browser . ' on ' . $os : $browser;
+    }
+}
+
+/** Table that holds email-change requests waiting for the owner (created when first needed). */
+if (!function_exists('vs_profile_email_requests_table')) {
+    function vs_profile_email_requests_table(PDO $pdo): bool
+    {
+        static $ok = null;
+        if ($ok !== null) {
+            return $ok;
+        }
+        try {
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS `email_change_requests` (
+                    `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    `ref_col` VARCHAR(64) NOT NULL,
+                    `ref_val` VARCHAR(190) NOT NULL,
+                    `username` VARCHAR(190) NOT NULL DEFAULT '',
+                    `old_email` VARCHAR(190) NOT NULL DEFAULT '',
+                    `new_email` VARCHAR(190) NOT NULL,
+                    `status` VARCHAR(12) NOT NULL DEFAULT 'pending',
+                    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `decided_at` DATETIME NULL DEFAULT NULL,
+                    `decided_by` VARCHAR(190) NULL DEFAULT NULL,
+                    PRIMARY KEY (`id`),
+                    KEY `status_idx` (`status`),
+                    KEY `ref_idx` (`ref_col`, `ref_val`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+            );
+            $ok = true;
+        } catch (Throwable $e) {
+            $ok = false;
+        }
+        return $ok;
+    }
+}
+
 $successMsg = '';
 $errorMsg   = '';
 
@@ -95,6 +208,8 @@ $matchVal   = $matchVal   ?? null;
 $avatarCol  = $avatarCol  ?? null;
 $emailCol   = null;
 $passCol    = null;
+$phoneCol   = null;
+$bioCol     = null;
 
 if (isset($pdo) && $pdo instanceof PDO) {
     if (!isset($uCols) || !$uCols) {
@@ -104,6 +219,26 @@ if (isset($pdo) && $pdo instanceof PDO) {
     if ($uCols) {
         $emailCol = vs_pick($uCols, ['email', 'email_address']);
         $passCol  = vs_pick($uCols, ['password', 'pass', 'passwd']);
+        $phoneCol = vs_pick($uCols, ['phone', 'phone_number', 'mobile', 'mobile_number', 'contact_number']);
+        $bioCol   = vs_pick($uCols, ['about', 'about_me', 'bio']);
+
+        // Phone number and About Me need a column each: add them once if the table has none yet.
+        if (!$phoneCol) {
+            try {
+                $pdo->exec("ALTER TABLE `users` ADD COLUMN `phone` VARCHAR(30) NULL DEFAULT NULL");
+                $phoneCol = 'phone';
+            } catch (Throwable $e) {
+                // no permission to change the table: the field stays disabled
+            }
+        }
+        if (!$bioCol) {
+            try {
+                $pdo->exec("ALTER TABLE `users` ADD COLUMN `about` VARCHAR(300) NULL DEFAULT NULL");
+                $bioCol = 'about';
+            } catch (Throwable $e) {
+                // no permission to change the table: the field stays disabled
+            }
+        }
 
         if (!$nameCol)   $nameCol   = vs_pick($uCols, ['name', 'full_name', 'fullname', 'display_name']);
         if (!$unameCol)  $unameCol  = vs_pick($uCols, ['username', 'user_name', 'login', 'uname']);
@@ -178,11 +313,151 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($pdo) && $pdo instanceof PDO && $matchCol) {
+// ---- Security actions: two-factor sign-in and "sign out other devices"
+if (empty($_SESSION['vp_csrf'])) {
+    $_SESSION['vp_csrf'] = bin2hex(random_bytes(16));
+}
+$csrf      = $_SESSION['vp_csrf'];
+$secAction = ($_SERVER['REQUEST_METHOD'] === 'POST') ? (string)($_POST['action'] ?? '') : '';
+if (in_array($secAction, ['signout_others', 'totp_start', 'totp_confirm', 'totp_cancel', 'totp_disable', 'email_cancel', 'email_approve', 'email_deny'], true)) {
+    if (!isset($pdo) || !($pdo instanceof PDO) || !$matchCol) {
+        $errorMsg = 'This is not available right now.';
+    } elseif (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) {
+        $errorMsg = 'This page expired. Reload it and try again.';
+    } elseif ($secAction === 'signout_others') {
+        if (!vs_profile_ensure_col($pdo, 'session_reset_at', 'BIGINT NULL DEFAULT NULL')) {
+            $errorMsg = 'Could not prepare the sign-out. Please try again.';
+        } else {
+            try {
+                $now = time();
+                $pdo->prepare("UPDATE `users` SET `session_reset_at` = :t WHERE `$matchCol` = :val")->execute([':t' => $now, ':val' => $matchVal]);
+                $_SESSION['vs_login_at'] = $now; // this device stays signed in
+                $successMsg = 'Your other devices will be signed out the next time they open the admin panel.';
+            } catch (Throwable $e) {
+                $errorMsg = 'Could not sign out other devices. Please try again.';
+            }
+        }
+    } elseif ($secAction === 'totp_cancel') {
+        unset($_SESSION['vp_totp_pending']);
+    } elseif ($secAction === 'totp_start') {
+        if (!vs_profile_ensure_col($pdo, 'totp_secret', 'VARCHAR(64) NULL DEFAULT NULL')
+            || !vs_profile_ensure_col($pdo, 'totp_enabled', 'TINYINT(1) NOT NULL DEFAULT 0')) {
+            $errorMsg = 'Two-factor sign-in could not be prepared (the users table cannot be changed).';
+        } else {
+            $_SESSION['vp_totp_pending'] = vs_totp_secret();
+        }
+    } elseif ($secAction === 'totp_confirm') {
+        $pending = (string)($_SESSION['vp_totp_pending'] ?? '');
+        if ($pending === '') {
+            $errorMsg = 'Start the set-up again.';
+        } elseif (!vs_totp_verify($pending, (string)($_POST['code'] ?? ''))) {
+            $errorMsg = 'That code is not correct. Check the code in your app (and the time on your phone) and try again.';
+        } else {
+            try {
+                $pdo->prepare("UPDATE `users` SET `totp_secret` = :s, `totp_enabled` = 1 WHERE `$matchCol` = :val")->execute([':s' => $pending, ':val' => $matchVal]);
+                unset($_SESSION['vp_totp_pending']);
+                $successMsg = 'Two-factor sign-in is now on.';
+            } catch (Throwable $e) {
+                $errorMsg = 'Could not turn on two-factor sign-in. Please try again.';
+            }
+        }
+    } elseif ($secAction === 'email_cancel') {
+        if (vs_profile_email_requests_table($pdo)) {
+            try {
+                $pdo->prepare("UPDATE `email_change_requests` SET `status` = 'cancelled', `decided_at` = NOW() WHERE `ref_col` = :c AND `ref_val` = :v AND `status` = 'pending'")
+                    ->execute([':c' => $matchCol, ':v' => (string)$matchVal]);
+                $successMsg = 'Your email change request was cancelled.';
+            } catch (Throwable $e) {
+                $errorMsg = 'Could not cancel the request. Please try again.';
+            }
+        }
+    } elseif ($secAction === 'email_approve' || $secAction === 'email_deny') {
+        $reqId = (int)($_POST['request_id'] ?? 0);
+        if (!function_exists('vs_is_owner') || !vs_is_owner($pdo)) {
+            $errorMsg = 'Only the owner can approve or deny email changes.';
+        } elseif ($reqId <= 0 || !vs_profile_email_requests_table($pdo)) {
+            $errorMsg = 'That request was not found.';
+        } else {
+            try {
+                $st = $pdo->prepare("SELECT * FROM `email_change_requests` WHERE `id` = :id AND `status` = 'pending' LIMIT 1");
+                $st->execute([':id' => $reqId]);
+                $req = $st->fetch(PDO::FETCH_ASSOC);
+                if (!$req) {
+                    $errorMsg = 'That request was already handled.';
+                } elseif ($secAction === 'email_deny') {
+                    $pdo->prepare("UPDATE `email_change_requests` SET `status` = 'denied', `decided_at` = NOW(), `decided_by` = :by WHERE `id` = :id")
+                        ->execute([':by' => $avatarUser, ':id' => $reqId]);
+                    $successMsg = 'Email change denied.';
+                } else {
+                    $targetCol = $uCols ? vs_pick($uCols, [(string)$req['ref_col']]) : null;
+                    $newMail   = (string)$req['new_email'];
+                    if (!$targetCol || !$emailCol) {
+                        $errorMsg = 'The account for this request could not be found.';
+                    } elseif (!filter_var($newMail, FILTER_VALIDATE_EMAIL) || strtolower($newMail) === strtolower(VS_OWNER_EMAIL)) {
+                        $errorMsg = 'That email address can no longer be used.';
+                    } else {
+                        $dup = $pdo->prepare('SELECT 1 FROM `users` WHERE LOWER(TRIM(' . vs_q($emailCol) . ')) = ? AND ' . vs_q($targetCol) . ' <> ? LIMIT 1');
+                        $dup->execute([strtolower($newMail), (string)$req['ref_val']]);
+                        if ($dup->fetchColumn()) {
+                            $errorMsg = 'That email is now used by another account.';
+                        } else {
+                            $pdo->beginTransaction();
+                            $up = $pdo->prepare('UPDATE `users` SET ' . vs_q($emailCol) . ' = ? WHERE ' . vs_q($targetCol) . ' = ?');
+                            $up->execute([$newMail, (string)$req['ref_val']]);
+                            if ($up->rowCount() < 1) {
+                                $pdo->rollBack();
+                                $errorMsg = 'The account for this request could not be found.';
+                            } else {
+                                $pdo->prepare("UPDATE `email_change_requests` SET `status` = 'approved', `decided_at` = NOW(), `decided_by` = :by WHERE `id` = :id")
+                                    ->execute([':by' => $avatarUser, ':id' => $reqId]);
+                                $pdo->commit();
+                                $successMsg = 'Email change approved. ' . ($req['username'] !== '' ? $req['username'] . ' now uses ' : 'The new address is ') . $newMail . '.';
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                $errorMsg = 'Could not finish that. Please try again.';
+            }
+        }
+    } else { // totp_disable
+        $secret = '';
+        try {
+            $st = $pdo->prepare("SELECT `totp_secret` FROM `users` WHERE `$matchCol` = :val LIMIT 1");
+            $st->execute([':val' => $matchVal]);
+            $secret = (string)$st->fetchColumn();
+        } catch (Throwable $e) {
+        }
+        if (!$passCol || !vs_profile_current_password_ok($pdo, $passCol, $matchCol, $matchVal, (string)($_POST['current_password'] ?? ''))) {
+            $errorMsg = 'Your current password is not correct.';
+        } elseif ($secret === '' || !vs_totp_verify($secret, (string)($_POST['code'] ?? ''))) {
+            $errorMsg = 'That code is not correct.';
+        } else {
+            try {
+                $pdo->prepare("UPDATE `users` SET `totp_secret` = NULL, `totp_enabled` = 0 WHERE `$matchCol` = :val")->execute([':val' => $matchVal]);
+                $successMsg = 'Two-factor sign-in is now off.';
+            } catch (Throwable $e) {
+                $errorMsg = 'Could not turn off two-factor sign-in. Please try again.';
+            }
+        }
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['action']) && isset($pdo) && $pdo instanceof PDO && $matchCol) {
+    // "Update Password" only changes the password; "Save Changes" saves everything.
+    $mode     = (($_POST['mode'] ?? 'profile') === 'password') ? 'password' : 'profile';
+
     $newName  = trim($_POST['name'] ?? '');
     $newEmail = trim($_POST['email'] ?? '');
     $newPass  = trim($_POST['password'] ?? '');
     $newUser  = trim($_POST['username'] ?? '');
+
+    if ($mode === 'password') {
+        $newName = $newEmail = $newUser = '';
+    }
 
     $setParts = [];
     $params   = [':val' => $matchVal];
@@ -192,17 +467,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($pdo) && $pdo instanceof PDO 
     $renameTo = null;
 
     $confirmPass = trim((string)($_POST['confirm_password'] ?? ''));
+    $currentPass = (string)($_POST['current_password'] ?? '');
     if ($newPass !== '' || $confirmPass !== '') {
-        if ($newPass !== $confirmPass) {
+        if (!$passCol) {
+            $errorMsg = 'Passwords cannot be changed on this account.';
+            $blocked  = true;
+        } elseif ($currentPass === '') {
+            $errorMsg = 'Enter your current password to set a new one.';
+            $blocked  = true;
+        } elseif ($newPass !== $confirmPass) {
             $errorMsg = 'The two passwords do not match.';
             $blocked  = true;
         } elseif (strlen($newPass) < 8 || strlen($newPass) > 72) {
             $errorMsg = 'The new password must be 8 to 72 characters.';
             $blocked  = true;
+        } elseif (!preg_match('/[A-Z]/', $newPass) || !preg_match('/[0-9]/', $newPass)) {
+            $errorMsg = 'The new password needs at least one uppercase letter and one number.';
+            $blocked  = true;
+        } elseif (!vs_profile_current_password_ok($pdo, $passCol, $matchCol, $matchVal, $currentPass)) {
+            $errorMsg = 'Your current password is not correct.';
+            $blocked  = true;
         }
     }
 
-    if ($unameCol && $newUser !== '' && $avatarUser !== '' && $newUser !== $avatarUser) {
+    if (!$blocked && $unameCol && $newUser !== '' && $avatarUser !== '' && $newUser !== $avatarUser) {
         $problem = vs_profile_check_username($pdo, $newUser, $avatarUser, $unameCol, $matchCol, $matchVal);
         if ($problem !== '') {
             $errorMsg = $problem;
@@ -211,6 +499,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($pdo) && $pdo instanceof PDO 
             $renameTo = $newUser;
             $setParts[] = "`$unameCol` = :uname";
             $params[':uname'] = $renameTo;
+        }
+    }
+
+    $curMail      = '';
+    $emailChanged = false;
+    $isOwnerNow   = false;
+    $emailRequest = null;
+    if (!$blocked && $emailCol && $newEmail !== '') {
+        try {
+            $st = $pdo->prepare("SELECT `$emailCol` FROM `users` WHERE `$matchCol` = :val LIMIT 1");
+            $st->execute([':val' => $matchVal]);
+            $curMail = trim((string)$st->fetchColumn());
+        } catch (Throwable $e) {
+        }
+        $emailChanged = strcasecmp($curMail, $newEmail) !== 0;
+        if ($emailChanged && $passCol) {
+            if ($currentPass === '') {
+                $errorMsg = 'Enter your current password to change your email.';
+                $blocked  = true;
+            } elseif (!vs_profile_current_password_ok($pdo, $passCol, $matchCol, $matchVal, $currentPass)) {
+                $errorMsg = 'Your current password is not correct.';
+                $blocked  = true;
+            }
         }
     }
 
@@ -243,22 +554,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($pdo) && $pdo instanceof PDO 
         }
     }
 
+    // Phone number and About Me (only when the users table has those columns)
+    $newPhone = null;
+    $newAbout = null;
+    if (!$blocked && $mode === 'profile') {
+        if ($phoneCol && isset($_POST['phone'])) {
+            $newPhone = trim((string)$_POST['phone']);
+            if (!preg_match('/^[0-9+()\-\s.]{0,30}$/', $newPhone)) {
+                $errorMsg = 'The phone number can only contain digits, spaces and + ( ) - .';
+                $blocked  = true;
+            }
+        }
+        if ($bioCol && isset($_POST['about'])) {
+            $newAbout = mb_substr(trim((string)$_POST['about']), 0, 300);
+        }
+    }
+
     if ($nameCol && $newName !== '') {
         $setParts[] = "`$nameCol` = :name";
         $params[':name'] = $newName;
     }
     if ($emailCol && $newEmail !== '') {
-        $setParts[] = "`$emailCol` = :email";
-        $params[':email'] = $newEmail;
+        if (!$blocked && $emailChanged && !$isOwnerNow) {
+            $emailRequest = $newEmail; // the owner has to approve this one
+        } else {
+            $setParts[] = "`$emailCol` = :email";
+            $params[':email'] = $newEmail;
+        }
     }
     if ($passCol && $newPass !== '') {
         $setParts[] = "`$passCol` = :password";
         $params[':password'] = password_hash($newPass, PASSWORD_DEFAULT);
     }
+    if ($newPhone !== null) {
+        $setParts[] = "`$phoneCol` = :phone";
+        $params[':phone'] = $newPhone;
+    }
+    if ($newAbout !== null) {
+        $setParts[] = "`$bioCol` = :about";
+        $params[':about'] = $newAbout;
+    }
 
 
     $avatarSaved = false;
-    if (!$blocked && !empty($_FILES['avatar']['name']) && $_FILES['avatar']['error'] === UPLOAD_ERR_OK) {
+    if (!$blocked && $mode === 'profile' && !empty($_FILES['avatar']['name']) && $_FILES['avatar']['error'] === UPLOAD_ERR_OK) {
         $saveError = $avatarUser !== '' ? avatar_save($avatarUser, $_FILES['avatar']) : 'Your account name could not be found.';
         if ($saveError === '') {
             $avatarSaved = true;
@@ -269,6 +608,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($pdo) && $pdo instanceof PDO 
             $adminAvatarPath = avatar_url($avatarUser);
         } else {
             $errorMsg = $saveError;
+        }
+    }
+
+    $requestSent = false;
+    if (!$blocked && $emailRequest !== null) {
+        try {
+            if (!vs_profile_email_requests_table($pdo)) {
+                throw new RuntimeException('no request table');
+            }
+            $refVal = ($renameTo !== null && $matchCol === $unameCol) ? $renameTo : $matchVal;
+            $pdo->prepare("UPDATE `email_change_requests` SET `status` = 'cancelled', `decided_at` = NOW() WHERE `ref_col` = :c AND `ref_val` = :v AND `status` = 'pending'")
+                ->execute([':c' => $matchCol, ':v' => (string)$refVal]);
+            $pdo->prepare("INSERT INTO `email_change_requests` (`ref_col`, `ref_val`, `username`, `old_email`, `new_email`) VALUES (:c, :v, :u, :o, :n)")
+                ->execute([':c' => $matchCol, ':v' => (string)$refVal, ':u' => $avatarUser, ':o' => $curMail, ':n' => $emailRequest]);
+            $requestSent = true;
+        } catch (Throwable $e) {
+            $errorMsg = 'Could not send your new email to the owner. Please try again.';
+            $blocked  = true;
         }
     }
 
@@ -291,7 +648,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($pdo) && $pdo instanceof PDO 
                 $_SESSION['AdminSession'] = $newName;
             }
 
-            $successMsg = 'Profile updated successfully.';
+            $successMsg = ($mode === 'password') ? 'Password updated successfully.' : 'Profile updated successfully.';
 
             if ($renameTo !== null) {
                 // Move the profile picture to the new name and keep the session in sync.
@@ -335,8 +692,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($pdo) && $pdo instanceof PDO 
         }
     } elseif ($avatarSaved) {
         $successMsg = 'Profile updated successfully.';
+    } elseif ($requestSent) {
+        // the message is added below
     } elseif ($errorMsg === '') {
-        $errorMsg = 'No changes submitted.';
+        $errorMsg = ($mode === 'password') ? 'Enter your current password and a new password.' : 'No changes submitted.';
+    }
+    if ($requestSent) {
+        $successMsg = trim($successMsg . ' Your new email was sent to the owner. It changes once the owner allows it.');
     }
 }
 
@@ -352,8 +714,12 @@ if (isset($pdo) && $pdo instanceof PDO && $matchCol && $emailCol) {
 }
 
 
-// Account info card (best effort: shows a dash when the column does not exist)
-$acct = ['id' => '', 'role' => '', 'joined' => '', 'last' => ''];
+// Account info (best effort: shows a dash when the column does not exist)
+$acct = ['id' => '', 'role' => '', 'joined' => '', 'last' => '', 'phone' => '', 'about' => ''];
+$statusLabel = 'Active';
+$statusOk    = true;
+$twoFaOn     = false;
+$signIns     = [];
 if (isset($pdo) && $pdo instanceof PDO && $matchCol && !empty($uCols)) {
     try {
         $st = $pdo->prepare("SELECT * FROM `users` WHERE `$matchCol` = :val LIMIT 1");
@@ -364,10 +730,23 @@ if (isset($pdo) && $pdo instanceof PDO && $matchCol && !empty($uCols)) {
         $roleC = $pickCol(['role', 'user_role', 'usertype', 'user_type', 'account_type']);
         $joinC = $pickCol(['created_at', 'joined_at', 'registered_at', 'date_joined', 'created_on', 'reg_date']);
         $lastC = $pickCol(['last_login', 'last_active', 'last_seen']);
+        $statC = $pickCol(['status', 'account_status', 'is_active', 'active']);
+        $twoFaOn = !empty($row['totp_enabled']);
         $acct['id'] = $idC && isset($row[$idC]) ? '#' . $row[$idC] : '';
         $acct['role'] = $roleC && isset($row[$roleC]) ? ucfirst(strtolower((string)$row[$roleC])) : '';
-        $acct['joined'] = $joinC && !empty($row[$joinC]) ? date('M j, Y', strtotime((string)$row[$joinC])) : '';
+        $acct['joined'] = $joinC && !empty($row[$joinC]) ? date('M d, Y', strtotime((string)$row[$joinC])) : '';
         $acct['last'] = $lastC && !empty($row[$lastC]) ? date('M j, Y H:i', strtotime((string)$row[$lastC])) : '';
+        $acct['phone'] = $phoneCol && isset($row[$phoneCol]) ? (string)$row[$phoneCol] : '';
+        $acct['about'] = $bioCol && isset($row[$bioCol]) ? (string)$row[$bioCol] : '';
+        if ($statC && isset($row[$statC]) && $row[$statC] !== '') {
+            $sv = strtolower(trim((string)$row[$statC]));
+            if (in_array($sv, ['0', 'no', 'inactive', 'disabled', 'banned', 'suspended', 'blocked'], true)) {
+                $statusLabel = ($sv === '0' || $sv === 'no') ? 'Inactive' : ucfirst($sv);
+                $statusOk    = false;
+            } else {
+                $statusLabel = ($sv === '1' || $sv === 'yes') ? 'Active' : ucfirst($sv);
+            }
+        }
         if (function_exists('vs_is_owner') && vs_is_owner($pdo)) {
             $acct['role'] = 'Owner';
         }
@@ -385,7 +764,34 @@ if (isset($pdo) && $pdo instanceof PDO && $matchCol && !empty($uCols)) {
             }
         }
     } catch (Throwable $e) {
-        // leave the card with dashes
+        // leave the fields with dashes
+    }
+}
+
+if (isset($pdo) && $pdo instanceof PDO && $avatarUser !== '') {
+    try {
+        $q = $pdo->prepare('SELECT * FROM login_activity WHERE username = :u ORDER BY id DESC LIMIT 6');
+        $q->execute([':u' => $avatarUser]);
+        $signIns = $q->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $e) {
+        // no sign-in log table: the list stays empty
+    }
+}
+$pendingSecret = $twoFaOn ? '' : (string)($_SESSION['vp_totp_pending'] ?? '');
+
+$isOwnerView   = isset($pdo) && $pdo instanceof PDO && function_exists('vs_is_owner') && vs_is_owner($pdo);
+$myEmailReq    = null;
+$emailRequests = [];
+if (isset($pdo) && $pdo instanceof PDO && $matchCol && vs_profile_email_requests_table($pdo)) {
+    try {
+        $q = $pdo->prepare("SELECT * FROM `email_change_requests` WHERE `ref_col` = :c AND `ref_val` = :v AND (`status` = 'pending' OR (`status` = 'denied' AND `decided_at` > (NOW() - INTERVAL 7 DAY))) ORDER BY `id` DESC LIMIT 1");
+        $q->execute([':c' => $matchCol, ':v' => (string)$matchVal]);
+        $myEmailReq = $q->fetch(PDO::FETCH_ASSOC) ?: null;
+        if ($isOwnerView) {
+            $emailRequests = $pdo->query("SELECT * FROM `email_change_requests` WHERE `status` = 'pending' ORDER BY `id` DESC LIMIT 20")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        }
+    } catch (Throwable $e) {
+        // no request table: nothing to show
     }
 }
 
@@ -397,160 +803,484 @@ $h = static function ($s): string {
 ?>
 
 <style>
-  .mp-card{border:1px solid rgba(128,128,128,.28);border-radius:14px;background:rgba(128,128,128,.04);height:100%}
-  .mp-card-head{display:flex;align-items:center;gap:10px;padding:14px 18px 4px}
-  .mp-card-head h2{font-size:1rem;margin:0;font-weight:700}
-  .mp-body{padding:10px 18px 18px}
-  .mp-avatar{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:22px 14px;height:100%}
-  .mp-avatar img{width:112px;height:112px;border-radius:50%;object-fit:cover}
-  .mp-info-row{display:flex;align-items:center;gap:12px;padding:10px 0}
-  .mp-info-row i{font-size:18px;color:#4f6df5;width:22px;text-align:center}
-  .mp-info-row .k{flex:1;opacity:.85}
-  .mp-info-row .v{font-weight:600;text-align:right}
-  .mp-mini{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;border:1px solid rgba(128,128,128,.28);border-radius:14px;background:rgba(128,128,128,.04);height:100%}
-  .mp-mini>i{font-size:26px;color:#4f6df5}
-  .mp-mini h3{font-size:.95rem;margin:0 0 2px;font-weight:700}
-  .mp-mini p{font-size:.8rem;opacity:.75;margin:0 0 10px}
-  .mp-ok{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;border-radius:14px;background:rgba(39,199,122,.12);border:1px solid rgba(39,199,122,.4)}
-  .mp-ok>i{font-size:30px;color:#27c77a}
-  .mp-ok strong{display:block;color:#1fa971}
-  .mp-pw{position:relative}
-  .mp-pw .form-control{padding-right:2.6rem}
-  .mp-eye{position:absolute;top:50%;right:.6rem;transform:translateY(-50%);background:none;border:0;padding:.25rem;line-height:1;color:inherit;opacity:.7}
-  .mp-state{font-size:.75rem;font-weight:700;padding:2px 10px;border-radius:6px}
-  .mp-state.ok{background:rgba(39,199,122,.18);color:#1fa971}
-  .mp-state.bad{background:rgba(240,69,127,.16);color:#e0306f}
-  .mp-req{color:#e0306f}
+  /* ---------- VibeStream "My Profile" (red neon) ---------- */
+  .vp{--vp-red:#ff1f1f;--vp-red-d:#c40000;--vp-line:rgba(255,40,40,.5);--vp-line-soft:rgba(255,40,40,.28);--vp-field:rgba(255,255,255,.035);--vp-text:#f4eeee;--vp-dim:rgba(244,238,238,.62);--vp-strong:#fff;--vp-placeholder:rgba(255,255,255,.42);--vp-chip:rgba(255,255,255,.04);--vp-tick:rgba(255,255,255,.25);--vp-gap:#120000;color:var(--vp-text)}
+  html[data-theme="light"] .vp{--vp-red:#e01515;--vp-line:rgba(210,20,20,.55);--vp-line-soft:rgba(210,20,20,.3);--vp-field:#fff;--vp-text:#241414;--vp-dim:rgba(36,20,20,.62);--vp-strong:#1b0c0c;--vp-placeholder:rgba(36,20,20,.42);--vp-chip:rgba(36,20,20,.05);--vp-tick:rgba(36,20,20,.22);--vp-gap:#fff}
+  html[data-theme="light"] .vp .vp-ring{box-shadow:0 6px 26px rgba(200,0,0,.28)}
+  html[data-theme="light"] .vp .vp-card{background:linear-gradient(180deg,rgba(255,20,20,.05),rgba(255,255,255,.6));box-shadow:0 8px 28px rgba(180,0,0,.1)}
+  html[data-theme="light"] .vp .vp-mini,html[data-theme="light"] .vp .vp-info-item,html[data-theme="light"] .vp .vp-req,html[data-theme="light"] .vp .vp-sec-box{background:#fff}
+  html[data-theme="light"] .vp .vp-input:focus{box-shadow:0 0 0 3px rgba(224,21,21,.18)}
+  html[data-theme="light"] .vp .vp-badge.ok,html[data-theme="light"] .vp .vp-alert.ok,html[data-theme="light"] .vp .vp-active strong,html[data-theme="light"] .vp .vp-active>i{color:#0f7a45}
+  html[data-theme="light"] .vp .vp-badge.bad,html[data-theme="light"] .vp .vp-alert.bad{color:#b00020}
+  html[data-theme="light"] .vp .vp-modal-box{background:#fff}
+  .vp *{box-sizing:border-box}
+  .vp-btn:disabled{opacity:.4;cursor:not-allowed;filter:none;box-shadow:none}
+
+  .vp-head{display:flex;align-items:center;gap:18px;margin-bottom:22px}
+  .vp-head-icon{width:68px;height:68px;border-radius:16px;display:grid;place-items:center;font-size:34px;color:#fff;
+    background:linear-gradient(160deg,#d80d0d,#6d0000);border:1px solid var(--vp-line);box-shadow:0 0 22px rgba(255,20,20,.35),inset 0 1px 0 rgba(255,255,255,.18)}
+  .vp-head h1{margin:0;font-size:2rem;font-weight:800;letter-spacing:-.01em;color:var(--vp-strong)}
+  .vp-head h1 span{color:var(--vp-red)}
+  .vp-head p{margin:2px 0 0;color:var(--vp-dim)}
+
+  .vp-top{display:grid;grid-template-columns:290px minmax(0,1fr);gap:30px;align-items:start}
+
+  /* avatar */
+  .vp-avatar{display:flex;flex-direction:column;align-items:center;gap:14px}
+  .vp-ring{position:relative;width:262px;height:262px;border-radius:50%;padding:5px;
+    background:conic-gradient(from 210deg,#ff2a2a,#8a0000 35%,#ff2a2a 70%,#b00000);
+    box-shadow:0 0 34px rgba(255,20,20,.5),0 0 90px rgba(255,20,20,.18)}
+  .vp-ring img{width:100%;height:100%;border-radius:50%;object-fit:cover;border:4px solid var(--vp-gap);display:block;background:#1a0000}
+  .vp-edit{position:absolute;right:6px;bottom:10px;width:50px;height:50px;border-radius:50%;border:3px solid var(--vp-gap);
+    background:linear-gradient(160deg,#ff2a2a,#c40000);color:#fff;font-size:20px;display:grid;place-items:center;cursor:pointer;box-shadow:0 0 16px rgba(255,20,20,.55)}
+  .vp-photo-btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;width:252px;padding:12px 16px;border-radius:12px;
+    background:rgba(255,20,20,.07);border:1px solid var(--vp-red);color:var(--vp-strong);font-weight:700;cursor:pointer}
+  .vp-photo-btn:hover,.vp-edit:hover{filter:brightness(1.15)}
+  .vp-hint{font-size:.8rem;color:var(--vp-dim)}
+
+  /* fields */
+  .vp-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 26px}
+  .vp-field.full{grid-column:1/-1}
+  .vp-label{display:flex;align-items:center;gap:10px;margin:0 0 8px;font-weight:600;color:var(--vp-strong)}
+  .vp-label i{font-size:20px;color:var(--vp-strong);opacity:.95}
+  .vp-label .vp-badge{margin-left:auto}
+  .vp-input{width:100%;min-height:54px;padding:12px 18px;border-radius:12px;background:var(--vp-field);color:var(--vp-strong);font:inherit;font-size:1.05rem;
+    border:1px solid var(--vp-line);outline:0;transition:border-color .15s,box-shadow .15s}
+  .vp-input::placeholder{color:var(--vp-placeholder)}
+  .vp-input:focus{border-color:var(--vp-red);box-shadow:0 0 0 3px rgba(255,31,31,.2),0 0 18px rgba(255,31,31,.25)}
+  .vp-input[readonly],.vp-input:disabled{opacity:.8;cursor:default}
+  .vp-input:disabled{border-style:dashed}
+  textarea.vp-input{min-height:84px;resize:vertical;line-height:1.4}
+  .vp-note{margin-top:6px;font-size:.78rem;color:var(--vp-dim)}
+  .vp-status{display:flex;align-items:center;min-height:54px;padding:0 14px;border-radius:12px;background:var(--vp-field);border:1px solid var(--vp-line)}
+  .vp-pill{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;font-weight:600;background:#12843f;color:#fff}
+  .vp-pill.off{background:#7a1c1c}
+  .vp-badge{font-size:.75rem;font-weight:700;padding:2px 10px;border-radius:6px}
+  .vp-badge.ok{background:rgba(39,199,122,.2);color:#35d98c}
+  .vp-badge.bad{background:rgba(255,31,31,.2);color:#ff6b6b}
+
+  /* password card */
+  .vp-card{margin-top:26px;padding:22px 26px 26px;border-radius:16px;border:1px solid var(--vp-line);
+    background:linear-gradient(180deg,rgba(255,20,20,.07),rgba(255,20,20,.02));box-shadow:0 0 30px rgba(255,20,20,.12),inset 0 0 40px rgba(255,20,20,.04)}
+  .vp-card-head{display:flex;align-items:center;gap:18px;margin-bottom:18px}
+  .vp-card-head>i{font-size:40px;color:var(--vp-red)}
+  .vp-card-head h2{margin:0;font-size:1.6rem;font-weight:800;color:var(--vp-strong)}
+  .vp-card-head h2 span{color:var(--vp-red)}
+  .vp-card-head p{margin:0;color:var(--vp-dim)}
+  .vp-pw-grid{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:26px;align-items:start}
+  .vp-pw-row{display:grid;grid-template-columns:230px minmax(0,1fr);gap:10px;align-items:center;margin-bottom:10px}
+  .vp-pw-row label{display:flex;align-items:center;gap:14px;margin:0;padding:10px 14px;border-radius:10px;font-weight:600;color:var(--vp-strong);background:var(--vp-chip)}
+  .vp-pw-row label i{font-size:20px}
+  .vp-pw{position:relative}
+  .vp-pw .vp-input{padding-right:48px;min-height:48px;font-size:1rem}
+  .vp-eye{position:absolute;top:50%;right:12px;transform:translateY(-50%);background:none;border:0;padding:4px;line-height:1;color:var(--vp-strong);opacity:.75;cursor:pointer}
+  .vp-eye:hover{opacity:1}
+  .vp-req{padding:18px 22px;border-radius:14px;border:1px solid var(--vp-line-soft);background:rgba(255,20,20,.04)}
+  .vp-req h3{margin:0 0 10px;font-size:1.05rem;font-weight:700;color:var(--vp-strong)}
+  .vp-req ul{list-style:none;margin:0;padding:0}
+  .vp-req li{display:flex;align-items:center;gap:12px;padding:5px 0;color:var(--vp-dim);transition:color .15s}
+  .vp-req li i{font-size:20px;color:var(--vp-tick);transition:color .15s}
+  .vp-req li.met{color:var(--vp-strong)}
+  .vp-req li.met i{color:var(--vp-red)}
+  .vp-actions{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px}
+  .vp-btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-width:250px;padding:13px 24px;border-radius:10px;border:1px solid #ff5050;color:#fff;font-size:1.05rem;font-weight:700;cursor:pointer;
+    background:linear-gradient(180deg,#e01212,#a30000);box-shadow:0 0 18px rgba(255,20,20,.35)}
+  .vp-btn:hover{filter:brightness(1.12)}
+  .vp-btn:focus-visible,.vp-photo-btn:focus-visible,.vp-edit:focus-visible,.vp-eye:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .vp-alert{margin-bottom:14px;padding:12px 16px;border-radius:12px;font-weight:600}
+  .vp-alert.ok{background:rgba(39,199,122,.14);border:1px solid rgba(39,199,122,.5);color:#6ff0b0}
+  .vp-alert.bad{background:rgba(255,31,31,.14);border:1px solid rgba(255,60,60,.6);color:#ff9a9a}
+  .vp-extra{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:22px}
+  .vp-mini{display:flex;gap:14px;align-items:flex-start;padding:16px 18px;border-radius:14px;border:1px solid var(--vp-line-soft);background:rgba(255,20,20,.04)}
+  .vp-mini>i{font-size:28px;color:var(--vp-red)}
+  .vp-mini h3{margin:0 0 2px;font-size:1rem;font-weight:700;color:var(--vp-strong)}
+  .vp-mini p{margin:0 0 10px;font-size:.82rem;color:var(--vp-dim)}
+  .vp-mini-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:8px;border:1px solid var(--vp-red);background:transparent;color:var(--vp-strong);font-size:.85rem;font-weight:600;text-decoration:none;cursor:pointer}
+  .vp-mini-btn:hover{background:rgba(255,31,31,.15);color:var(--vp-strong)}
+  .vp-info{margin-top:16px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.3fr);gap:16px;align-items:stretch}
+  .vp-info-item{display:flex;align-items:center;gap:12px;padding:14px 16px;border-radius:14px;border:1px solid var(--vp-line-soft);background:rgba(255,20,20,.04)}
+  .vp-info-item>i{font-size:22px;color:var(--vp-red)}
+  .vp-info-item small{display:block;color:var(--vp-dim)}
+  .vp-info-item strong{display:block;font-weight:700;color:var(--vp-strong)}
+  .vp-active{display:flex;gap:14px;align-items:center;padding:14px 18px;border-radius:14px;background:rgba(39,199,122,.12);border:1px solid rgba(39,199,122,.45)}
+  .vp-active>i{font-size:30px;color:#35d98c}
+  .vp-active strong{display:block;color:#35d98c}
+  .vp-active span{font-size:.85rem;color:var(--vp-dim)}
+  @media (max-width:1100px){.vp-info{grid-template-columns:repeat(2,minmax(0,1fr))}.vp-active{grid-column:1/-1}}
+  .vp-note-warn{color:var(--vp-strong)}
+  .vp-note-warn i{color:var(--vp-red)}
+  .vp-req-actions{display:flex;gap:8px;align-items:center}
+  .vp-req-actions form{margin:0}
+  .vp-sec-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+  .vp-sec-box{padding:18px 20px;border-radius:14px;border:1px solid var(--vp-line-soft);background:rgba(255,20,20,.04)}
+  .vp-sec-box h3{margin:0 0 6px;font-size:1.05rem;font-weight:700;color:var(--vp-strong);display:flex;align-items:center;gap:10px}
+  .vp-sec-box p{margin:0 0 12px;color:var(--vp-dim);font-size:.9rem}
+  .vp-sec-box .vp-input{min-height:46px;font-size:1rem;margin-bottom:10px}
+  .vp-sec-box .vp-btn{min-width:0;width:100%}
+  .vp-key{font-family:ui-monospace,Consolas,monospace;font-size:1.05rem;letter-spacing:.12em;padding:10px 14px;border-radius:10px;background:var(--vp-field);border:1px dashed var(--vp-line);word-break:break-all;user-select:all;margin-bottom:10px;color:var(--vp-strong)}
+  .vp-log{list-style:none;margin:0 0 14px;padding:0}
+  .vp-log li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--vp-line-soft);font-size:.9rem;color:var(--vp-strong)}
+  .vp-log li:last-child{border-bottom:0}
+  .vp-log small{display:block;color:var(--vp-dim)}
+  .vp-link-btn{background:none;border:0;padding:0;color:var(--vp-dim);text-decoration:underline;cursor:pointer;font-size:.85rem}
+  .vp-modal{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;background:rgba(0,0,0,.78);padding:16px}
+  .vp-modal[hidden]{display:none}
+  .vp-modal-box{width:min(380px,100%);padding:20px;border-radius:16px;background:#0b0000;border:1px solid var(--vp-line);box-shadow:0 0 40px rgba(255,20,20,.3);color:var(--vp-text)}
+  .vp-modal-box h3{margin:0 0 12px;font-size:1.15rem;font-weight:700;color:var(--vp-strong)}
+  .vp-crop{display:block;width:100%;aspect-ratio:1/1;border-radius:12px;touch-action:none;cursor:grab;background:#000}
+  .vp-crop:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .vp-zoom{display:flex;align-items:center;gap:10px;margin:12px 0;font-size:.85rem;color:var(--vp-dim)}
+  .vp-zoom input{flex:1;accent-color:#ff1f1f}
+  .vp-modal-actions{display:flex;justify-content:flex-end;gap:10px}
+  .vp-modal-actions .vp-btn{min-width:0;padding:10px 20px}
+  @media (max-width:900px){.vp-sec-grid{grid-template-columns:1fr}}
+  .vp-sr{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+
+  @media (max-width:1100px){.vp-pw-grid{grid-template-columns:1fr}}
+  @media (max-width:900px){.vp-top{grid-template-columns:1fr}.vp-photo-btn{width:262px}}
+  @media (max-width:640px){
+    .vp-fields{grid-template-columns:1fr}
+    .vp-pw-row{grid-template-columns:1fr;gap:6px}
+    .vp-btn{width:100%}
+    .vp-head h1{font-size:1.6rem}
+  }
 </style>
 
 <main class="admin-content p-3 p-lg-4">
-  <div class="page-heading mb-3">
-    <div class="page-heading-copy">
-      <span class="page-icon"><i class="bi bi-person-fill" aria-hidden="true"></i></span>
-      <div>
-        <h1 class="h3 mb-1">Manage Profile</h1>
-        <p class="text-muted mb-0">Update your profile information and settings.</p>
-      </div>
+ <div class="vp">
+  <div class="vp-head">
+    <span class="vp-head-icon"><i class="bi bi-person-fill" aria-hidden="true"></i></span>
+    <div>
+      <h1>My <span>Profile</span></h1>
+      <p>View and update your profile information</p>
     </div>
   </div>
 
   <?php if ($successMsg): ?>
-    <div class="alert alert-success" role="alert"><?php echo $h($successMsg); ?></div>
+    <div class="vp-alert ok" role="alert"><?php echo $h($successMsg); ?></div>
   <?php endif; ?>
   <?php if ($errorMsg): ?>
-    <div class="alert alert-danger" role="alert"><?php echo $h($errorMsg); ?></div>
+    <div class="vp-alert bad" role="alert"><?php echo $h($errorMsg); ?></div>
   <?php endif; ?>
   <div id="avatarAlert"></div>
 
-  <!-- the picture chooser lives outside the form but belongs to it -->
+  <!-- the picture chooser belongs to the form below -->
   <input class="d-none" type="file" id="avatar" name="avatar" form="profileForm" accept=".jpg,.jpeg,.png,.webp">
 
-  <div class="row g-3">
-    <div class="col-12 col-xl-9">
-      <div class="row g-3">
-        <!-- Avatar -->
-        <div class="col-12 col-md-4 col-lg-3">
-          <section class="mp-card" aria-label="Avatar">
-            <div class="mp-avatar">
-              <img src="<?php echo $h($adminAvatarPath); ?>" alt="Avatar" id="avatarPreview" class="avatar-img">
-              <button type="button" class="btn btn-primary btn-sm" data-pick-avatar>Change Avatar</button>
-            </div>
-          </section>
+  <form method="post" enctype="multipart/form-data" id="profileForm" autocomplete="off">
+    <!-- first submit button in the form: it is what the Enter key uses, so Enter saves the profile -->
+    <button type="submit" name="mode" value="profile" class="vp-sr" tabindex="-1" aria-hidden="true">Save</button>
+
+    <div class="vp-top">
+      <!-- Avatar -->
+      <div class="vp-avatar">
+        <div class="vp-ring">
+          <img src="<?php echo $h($adminAvatarPath); ?>" alt="Your profile picture" id="avatarPreview">
+          <button type="button" class="vp-edit" data-pick-avatar aria-label="Change profile photo"><i class="bi bi-pencil-fill" aria-hidden="true"></i></button>
         </div>
-
-        <!-- Profile information -->
-        <div class="col-12 col-md-8 col-lg-9">
-          <section class="mp-card" aria-label="Profile information">
-            <div class="mp-card-head"><h2 class="text-primary">Profile Information</h2></div>
-            <form method="post" enctype="multipart/form-data" id="profileForm" class="mp-body" autocomplete="off">
-              <div class="row g-3">
-                <div class="col-12 col-lg-7">
-                  <div class="mb-3">
-                    <label for="name" class="form-label fw-semibold">Full Name <span class="mp-req">*</span></label>
-                    <input type="text" class="form-control" id="name" name="name" value="<?php echo $h($adminDisplayName); ?>" placeholder="Full name">
-                  </div>
-
-                  <?php if ($unameCol): ?>
-                  <div class="mb-3">
-                    <div class="d-flex justify-content-between align-items-center">
-                      <label for="username" class="form-label fw-semibold">User Name <span class="mp-req">*</span></label>
-                      <span class="mp-state" id="unameState" hidden></span>
-                    </div>
-                    <input type="text" class="form-control" id="username" name="username" value="<?php echo $h($avatarUser); ?>" placeholder="User name" autocomplete="off" maxlength="30">
-                    <div class="form-text">3 - 30 characters (letters, numbers, . - _). Changing it also renames your videos, Shorts, comments and profile picture.</div>
-                  </div>
-                  <?php endif; ?>
-
-                  <?php if ($emailCol): ?>
-                  <div class="mb-3">
-                    <label for="email" class="form-label fw-semibold">Email Address</label>
-                    <input type="email" class="form-control" id="email" name="email" value="<?php echo $h($currentEmail); ?>" placeholder="you@example.com">
-                  </div>
-                  <?php endif; ?>
-                </div>
-
-                <?php if ($passCol): ?>
-                <div class="col-12 col-lg-5">
-                  <div class="mb-3">
-                    <label for="password" class="form-label fw-semibold">New Password</label>
-                    <div class="mp-pw">
-                      <input type="password" class="form-control" id="password" name="password" placeholder="Leave blank to keep current" autocomplete="new-password" maxlength="72">
-                      <button type="button" class="mp-eye" data-eye="password" aria-label="Show password" tabindex="-1"><i class="bi bi-eye" aria-hidden="true"></i></button>
-                    </div>
-                  </div>
-                  <div class="mb-3">
-                    <label for="confirm_password" class="form-label fw-semibold">Confirm Password</label>
-                    <div class="mp-pw">
-                      <input type="password" class="form-control" id="confirm_password" name="confirm_password" placeholder="Leave blank to keep current" autocomplete="new-password" maxlength="72">
-                      <button type="button" class="mp-eye" data-eye="confirm_password" aria-label="Show password" tabindex="-1"><i class="bi bi-eye" aria-hidden="true"></i></button>
-                    </div>
-                    <div class="form-text">At least 8 characters.</div>
-                  </div>
-                </div>
-                <?php endif; ?>
-              </div>
-              <button type="submit" class="btn btn-primary"><i class="bi bi-save me-1" aria-hidden="true"></i>Update Profile</button>
-            </form>
-          </section>
-        </div>
+        <button type="button" class="vp-photo-btn" data-pick-avatar><i class="bi bi-camera-fill" aria-hidden="true"></i>Change Photo</button>
+        <span class="vp-hint">JPG, PNG (Max 10MB, cropped to a square)</span>
       </div>
 
-      <div class="row g-3 mt-0">
-        <div class="col-12 col-md-4">
-          <div class="mp-mini"><i class="bi bi-shield-check" aria-hidden="true"></i>
-            <div><h3>Security</h3><p>Keep your account secure with a strong password.</p><button type="button" class="btn btn-outline-primary btn-sm" id="goPassword">Change Password <i class="bi bi-chevron-right" aria-hidden="true"></i></button></div></div>
+      <!-- Fields -->
+      <div class="vp-fields">
+        <div class="vp-field">
+          <label for="name" class="vp-label"><i class="bi bi-person-fill" aria-hidden="true"></i>Full Name</label>
+          <input type="text" class="vp-input" id="name" name="name" value="<?php echo $h($adminDisplayName); ?>" placeholder="Full name">
         </div>
-        <div class="col-12 col-md-4">
-          <div class="mp-mini"><i class="bi bi-image" aria-hidden="true"></i>
-            <div><h3>Avatar</h3><p>Update your profile picture.</p><button type="button" class="btn btn-outline-primary btn-sm" data-pick-avatar>Change Avatar <i class="bi bi-chevron-right" aria-hidden="true"></i></button></div></div>
+
+        <div class="vp-field">
+          <label for="email" class="vp-label"><i class="bi bi-envelope-fill" aria-hidden="true"></i>Email Address</label>
+          <?php if ($emailCol): ?>
+            <input type="email" class="vp-input" id="email" name="email" value="<?php echo $h($currentEmail); ?>" placeholder="you@example.com">
+            <?php if ($myEmailReq && $myEmailReq['status'] === 'pending'): ?>
+              <div class="vp-note vp-note-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> Waiting for the owner to approve <strong><?php echo $h($myEmailReq['new_email']); ?></strong>.
+                <button type="submit" form="emailReqForm" class="vp-link-btn">Cancel request</button></div>
+            <?php elseif ($myEmailReq): ?>
+              <div class="vp-note vp-note-warn"><i class="bi bi-x-circle-fill" aria-hidden="true"></i> The owner did not allow the change to <strong><?php echo $h($myEmailReq['new_email']); ?></strong>.</div>
+            <?php endif; ?>
+            <?php if (!$isOwnerView): ?>
+              <div class="vp-note">A new email has to be approved by the owner. You also need your current password (in the Change Password box).</div>
+            <?php endif; ?>
+          <?php else: ?>
+            <input type="email" class="vp-input" id="email" value="" placeholder="Not available" disabled>
+          <?php endif; ?>
         </div>
-        <div class="col-12 col-md-4">
-          <div class="mp-mini"><i class="bi bi-gear-fill" aria-hidden="true"></i>
-            <div><h3>Account Settings</h3><p>Manage your account preferences.</p><a class="btn btn-outline-primary btn-sm" href="../profile.php">View Settings <i class="bi bi-chevron-right" aria-hidden="true"></i></a></div></div>
+
+        <div class="vp-field">
+          <div class="d-flex justify-content-between align-items-center">
+            <label for="username" class="vp-label"><i class="bi bi-at" aria-hidden="true"></i>User Name</label>
+            <span class="vp-badge" id="unameState" hidden></span>
+          </div>
+          <?php if ($unameCol): ?>
+            <input type="text" class="vp-input" id="username" name="username" value="<?php echo $h($avatarUser); ?>" placeholder="User name" autocomplete="off" maxlength="30">
+            <div class="vp-note">3 - 30 characters (letters, numbers, . - _). Changing it also renames your videos, Shorts, comments and profile picture.</div>
+          <?php else: ?>
+            <input type="text" class="vp-input" id="username" value="<?php echo $h($avatarUser); ?>" disabled>
+          <?php endif; ?>
+        </div>
+
+        <div class="vp-field">
+          <label for="phone" class="vp-label"><i class="bi bi-telephone-fill" aria-hidden="true"></i>Phone Number</label>
+          <?php if ($phoneCol): ?>
+            <input type="tel" class="vp-input" id="phone" name="phone" value="<?php echo $h($acct['phone']); ?>" placeholder="+92 300 1234567" maxlength="30">
+          <?php else: ?>
+            <input type="tel" class="vp-input" id="phone" value="" placeholder="Not available" disabled>
+            <div class="vp-note">Add a <code>phone</code> column to the users table to save this.</div>
+          <?php endif; ?>
+        </div>
+
+        <div class="vp-field">
+          <label class="vp-label"><i class="bi bi-person-badge-fill" aria-hidden="true"></i>Role</label>
+          <input type="text" class="vp-input" value="<?php echo $acct['role'] !== '' ? $h($acct['role']) : '-'; ?>" readonly aria-label="Role">
+        </div>
+
+        <div class="vp-field">
+          <label class="vp-label"><i class="bi bi-patch-check-fill" aria-hidden="true"></i>Status</label>
+          <div class="vp-status">
+            <span class="vp-pill<?php echo $statusOk ? '' : ' off'; ?>"><i class="bi <?php echo $statusOk ? 'bi-check-circle-fill' : 'bi-x-circle-fill'; ?>" aria-hidden="true"></i><?php echo $h($statusLabel); ?></span>
+          </div>
+        </div>
+
+        <div class="vp-field">
+          <label class="vp-label"><i class="bi bi-calendar3" aria-hidden="true"></i>Join Date</label>
+          <input type="text" class="vp-input" value="<?php echo $acct['joined'] !== '' ? $h($acct['joined']) : '-'; ?>" readonly aria-label="Join date">
+        </div>
+
+        <div class="vp-field">
+          <label class="vp-label"><i class="bi bi-clock-history" aria-hidden="true"></i>Last Login</label>
+          <input type="text" class="vp-input" value="<?php echo $acct['last'] !== '' ? $h($acct['last']) : '-'; ?>" readonly aria-label="Last login">
+        </div>
+
+        <div class="vp-field full">
+          <label for="about" class="vp-label"><i class="bi bi-shield-fill-check" aria-hidden="true"></i>About Me</label>
+          <?php if ($bioCol): ?>
+            <textarea class="vp-input" id="about" name="about" rows="2" maxlength="300" placeholder="Write a short line about yourself"><?php echo $h($acct['about']); ?></textarea>
+          <?php else: ?>
+            <textarea class="vp-input" id="about" rows="2" placeholder="Not available" disabled></textarea>
+            <div class="vp-note">Add an <code>about</code> column to the users table to save this.</div>
+          <?php endif; ?>
         </div>
       </div>
     </div>
 
-    <!-- Account info -->
-    <div class="col-12 col-xl-3">
-      <section class="mp-card" aria-label="Account info">
-        <div class="mp-card-head"><i class="bi bi-people-fill text-primary" aria-hidden="true"></i><h2>Account Info</h2></div>
-        <div class="mp-body">
-          <div class="mp-info-row"><i class="bi bi-person-circle" aria-hidden="true"></i><span class="k">User ID</span><span class="v"><?php echo $acct['id'] !== '' ? $h($acct['id']) : '&mdash;'; ?></span></div>
-          <div class="mp-info-row"><i class="bi bi-person-badge" aria-hidden="true"></i><span class="k">Role</span><span class="v"><?php echo $acct['role'] !== '' ? $h($acct['role']) : '&mdash;'; ?></span></div>
-          <div class="mp-info-row"><i class="bi bi-calendar3" aria-hidden="true"></i><span class="k">Joined</span><span class="v"><?php echo $acct['joined'] !== '' ? $h($acct['joined']) : '&mdash;'; ?></span></div>
-          <div class="mp-info-row"><i class="bi bi-clock-history" aria-hidden="true"></i><span class="k">Last Login</span><span class="v"><?php echo $acct['last'] !== '' ? $h($acct['last']) : '&mdash;'; ?></span></div>
-        </div>
-      </section>
-      <div class="mp-ok mt-3">
-        <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+    <!-- Change password -->
+    <?php if ($passCol): ?>
+    <section class="vp-card" id="passwordCard" aria-label="Change password">
+      <div class="vp-card-head">
+        <i class="bi bi-lock-fill" aria-hidden="true"></i>
         <div>
-          <strong><?php echo $successMsg ? 'Profile updated!' : 'Your account is active'; ?></strong>
-          <span class="small"><?php echo $successMsg ? 'Your changes were saved.' : 'Keep your password strong and your e-mail up to date.'; ?></span>
+          <h2>Change <span>Password</span></h2>
+          <p>Update your account password for better security</p>
         </div>
+      </div>
+
+      <div class="vp-pw-grid">
+        <div>
+          <div class="vp-pw-row">
+            <label for="current_password"><i class="bi bi-lock-fill" aria-hidden="true"></i>Current Password</label>
+            <div class="vp-pw">
+              <input type="password" class="vp-input" id="current_password" name="current_password" placeholder="Enter your current password" autocomplete="current-password" maxlength="72">
+              <button type="button" class="vp-eye" data-eye="current_password" aria-label="Show password" tabindex="-1"><i class="bi bi-eye" aria-hidden="true"></i></button>
+            </div>
+          </div>
+          <div class="vp-pw-row">
+            <label for="password"><i class="bi bi-lock-fill" aria-hidden="true"></i>New Password</label>
+            <div class="vp-pw">
+              <input type="password" class="vp-input" id="password" name="password" placeholder="Enter new password" autocomplete="new-password" maxlength="72">
+              <button type="button" class="vp-eye" data-eye="password" aria-label="Show password" tabindex="-1"><i class="bi bi-eye" aria-hidden="true"></i></button>
+            </div>
+          </div>
+          <div class="vp-pw-row">
+            <label for="confirm_password"><i class="bi bi-lock-fill" aria-hidden="true"></i>Confirm Password</label>
+            <div class="vp-pw">
+              <input type="password" class="vp-input" id="confirm_password" name="confirm_password" placeholder="Confirm new password" autocomplete="new-password" maxlength="72">
+              <button type="button" class="vp-eye" data-eye="confirm_password" aria-label="Show password" tabindex="-1"><i class="bi bi-eye" aria-hidden="true"></i></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="vp-req">
+          <h3>Password Requirements:</h3>
+          <ul id="pwReq">
+            <li data-req="len"><i class="bi bi-check-lg" aria-hidden="true"></i>At least 8 characters</li>
+            <li data-req="upper"><i class="bi bi-check-lg" aria-hidden="true"></i>Include one uppercase letter</li>
+            <li data-req="num"><i class="bi bi-check-lg" aria-hidden="true"></i>Include one number</li>
+            <li data-req="match"><i class="bi bi-check-lg" aria-hidden="true"></i>Both passwords match</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="vp-actions">
+        <button type="submit" name="mode" value="password" class="vp-btn"><i class="bi bi-lock-fill" aria-hidden="true"></i>Update Password</button>
+        <button type="submit" name="mode" value="profile" class="vp-btn"><i class="bi bi-save-fill" aria-hidden="true"></i>Save Changes</button>
+      </div>
+    </section>
+    <?php else: ?>
+    <div class="vp-actions">
+      <span></span>
+      <button type="submit" name="mode" value="profile" class="vp-btn"><i class="bi bi-save-fill" aria-hidden="true"></i>Save Changes</button>
+    </div>
+    <?php endif; ?>
+  </form>
+
+  <form id="emailReqForm" method="post" hidden>
+    <input type="hidden" name="action" value="email_cancel">
+    <input type="hidden" name="csrf" value="<?php echo $h($csrf); ?>">
+  </form>
+
+  <?php if ($isOwnerView): ?>
+  <section class="vp-card" aria-label="Email change requests">
+    <div class="vp-card-head">
+      <i class="bi bi-envelope-check-fill" aria-hidden="true"></i>
+      <div>
+        <h2>Email change <span>Requests</span></h2>
+        <p>Admins ask you before their email address changes</p>
+      </div>
+    </div>
+    <?php if ($emailRequests): ?>
+      <ul class="vp-log">
+        <?php foreach ($emailRequests as $req): ?>
+          <li>
+            <span><strong><?php echo $h($req['username'] !== '' ? $req['username'] : 'Admin'); ?></strong>
+              <small><?php echo $h($req['old_email']); ?> &rarr; <?php echo $h($req['new_email']); ?> &middot; <?php echo $h(date('M j, Y H:i', strtotime((string)$req['created_at']))); ?></small></span>
+            <span class="vp-req-actions">
+              <form method="post">
+                <input type="hidden" name="action" value="email_approve">
+                <input type="hidden" name="csrf" value="<?php echo $h($csrf); ?>">
+                <input type="hidden" name="request_id" value="<?php echo (int)$req['id']; ?>">
+                <button type="submit" class="vp-mini-btn"><i class="bi bi-check-lg" aria-hidden="true"></i> Allow</button>
+              </form>
+              <form method="post">
+                <input type="hidden" name="action" value="email_deny">
+                <input type="hidden" name="csrf" value="<?php echo $h($csrf); ?>">
+                <input type="hidden" name="request_id" value="<?php echo (int)$req['id']; ?>">
+                <button type="submit" class="vp-mini-btn"><i class="bi bi-x-lg" aria-hidden="true"></i> Deny</button>
+              </form>
+            </span>
+          </li>
+        <?php endforeach; ?>
+      </ul>
+    <?php else: ?>
+      <p class="vp-note">No requests waiting.</p>
+    <?php endif; ?>
+  </section>
+  <?php endif; ?>
+
+  <section class="vp-card" aria-label="Account security">
+    <div class="vp-card-head">
+      <i class="bi bi-shield-lock-fill" aria-hidden="true"></i>
+      <div>
+        <h2>Account <span>Security</span></h2>
+        <p>Two-factor sign-in and the devices that use your account</p>
+      </div>
+    </div>
+    <div class="vp-sec-grid">
+      <div class="vp-sec-box">
+        <h3><i class="bi bi-phone-fill" aria-hidden="true"></i>Two-factor sign-in
+          <span class="vp-badge <?php echo $twoFaOn ? 'ok' : 'bad'; ?>"><?php echo $twoFaOn ? 'On' : 'Off'; ?></span></h3>
+        <?php if ($twoFaOn): ?>
+          <p>A 6-digit code from your authenticator app is asked at sign-in. To turn it off, confirm with your password and a current code.</p>
+          <form method="post" autocomplete="off">
+            <input type="hidden" name="action" value="totp_disable">
+            <input type="hidden" name="csrf" value="<?php echo $h($csrf); ?>">
+            <input type="password" class="vp-input" name="current_password" placeholder="Current password" autocomplete="current-password" maxlength="72" required>
+            <input type="text" class="vp-input" name="code" placeholder="6-digit code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+            <button type="submit" class="vp-btn"><i class="bi bi-x-circle-fill" aria-hidden="true"></i>Turn Off</button>
+          </form>
+        <?php elseif ($pendingSecret !== ''): ?>
+          <p>1. In your authenticator app choose "Enter a setup key" and type this key (or tap the link on your phone).<br>2. Type the 6-digit code the app shows.</p>
+          <div class="vp-key"><?php echo $h(trim(chunk_split($pendingSecret, 4, ' '))); ?></div>
+          <p><a class="vp-link-btn" href="otpauth://totp/<?php echo rawurlencode('VibeStream:' . $avatarUser); ?>?secret=<?php echo $h($pendingSecret); ?>&amp;issuer=VibeStream">Open in my authenticator app</a></p>
+          <form method="post" autocomplete="off">
+            <input type="hidden" name="action" value="totp_confirm">
+            <input type="hidden" name="csrf" value="<?php echo $h($csrf); ?>">
+            <input type="text" class="vp-input" name="code" placeholder="6-digit code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+            <button type="submit" class="vp-btn"><i class="bi bi-check-circle-fill" aria-hidden="true"></i>Verify and Turn On</button>
+          </form>
+          <form method="post" class="mt-2">
+            <input type="hidden" name="action" value="totp_cancel">
+            <input type="hidden" name="csrf" value="<?php echo $h($csrf); ?>">
+            <button type="submit" class="vp-link-btn">Cancel set-up</button>
+          </form>
+        <?php else: ?>
+          <p>Add a second step to sign-in with a code from an authenticator app such as Google Authenticator or Microsoft Authenticator.</p>
+          <form method="post">
+            <input type="hidden" name="action" value="totp_start">
+            <input type="hidden" name="csrf" value="<?php echo $h($csrf); ?>">
+            <button type="submit" class="vp-btn"><i class="bi bi-shield-plus" aria-hidden="true"></i>Set Up Two-Factor</button>
+          </form>
+        <?php endif; ?>
+      </div>
+
+      <div class="vp-sec-box">
+        <h3><i class="bi bi-laptop" aria-hidden="true"></i>Sign-in activity</h3>
+        <?php if ($signIns): ?>
+          <ul class="vp-log">
+            <?php foreach ($signIns as $log):
+                $ip   = (string)($log['ip'] ?? $log['ip_address'] ?? $log['ip_addr'] ?? '');
+                $dev  = vs_profile_ua_label((string)($log['user_agent'] ?? $log['agent'] ?? $log['device'] ?? ''));
+                $when = !empty($log['created_at']) ? date('M j, Y H:i', strtotime((string)$log['created_at'])) : '';
+                $ok   = !isset($log['success']) || (int)$log['success'] === 1;
+                $meta = trim($dev . ($dev !== '' && $ip !== '' ? ' · ' : '') . $ip);
+            ?>
+              <li>
+                <span><?php echo $h($when !== '' ? $when : 'Sign-in'); ?><?php if ($meta !== ''): ?><small><?php echo $h($meta); ?></small><?php endif; ?></span>
+                <span class="vp-badge <?php echo $ok ? 'ok' : 'bad'; ?>"><?php echo $ok ? 'Signed in' : 'Failed'; ?></span>
+              </li>
+            <?php endforeach; ?>
+          </ul>
+        <?php else: ?>
+          <p>No sign-in history to show yet.</p>
+        <?php endif; ?>
+        <form method="post">
+          <input type="hidden" name="action" value="signout_others">
+          <input type="hidden" name="csrf" value="<?php echo $h($csrf); ?>">
+          <button type="submit" class="vp-btn"><i class="bi bi-box-arrow-right" aria-hidden="true"></i>Sign Out Other Devices</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <div class="vp-extra">
+    <div class="vp-mini"><i class="bi bi-shield-check" aria-hidden="true"></i>
+      <div><h3>Security</h3><p>Keep your account secure with a strong password.</p>
+        <button type="button" class="vp-mini-btn" id="goPassword">Change Password <i class="bi bi-chevron-right" aria-hidden="true"></i></button></div></div>
+    <div class="vp-mini"><i class="bi bi-image" aria-hidden="true"></i>
+      <div><h3>Avatar</h3><p>Update your profile picture.</p>
+        <button type="button" class="vp-mini-btn" data-pick-avatar>Change Avatar <i class="bi bi-chevron-right" aria-hidden="true"></i></button></div></div>
+    <?php if (isset($pdo) && $pdo instanceof PDO && function_exists('vs_is_owner') && vs_is_owner($pdo)): ?>
+    <div class="vp-mini"><i class="bi bi-gear-fill" aria-hidden="true"></i>
+      <div><h3>Account Settings</h3><p>Manage your account preferences.</p>
+        <a class="vp-mini-btn" href="../profile.php">View Settings <i class="bi bi-chevron-right" aria-hidden="true"></i></a></div></div>
+    <?php endif; ?>
+  </div>
+
+  <div class="vp-info" aria-label="Account info">
+    <div class="vp-info-item"><i class="bi bi-person-circle" aria-hidden="true"></i><div><small>User ID</small><strong><?php echo $acct['id'] !== '' ? $h($acct['id']) : '&mdash;'; ?></strong></div></div>
+    <div class="vp-info-item"><i class="bi bi-person-badge" aria-hidden="true"></i><div><small>Role</small><strong><?php echo $acct['role'] !== '' ? $h($acct['role']) : '&mdash;'; ?></strong></div></div>
+    <div class="vp-info-item"><i class="bi bi-calendar3" aria-hidden="true"></i><div><small>Joined</small><strong><?php echo $acct['joined'] !== '' ? $h($acct['joined']) : '&mdash;'; ?></strong></div></div>
+    <div class="vp-info-item"><i class="bi bi-clock-history" aria-hidden="true"></i><div><small>Last Login</small><strong><?php echo $acct['last'] !== '' ? $h($acct['last']) : '&mdash;'; ?></strong></div></div>
+    <div class="vp-active">
+      <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+      <div>
+        <strong><?php echo $successMsg ? 'Profile updated!' : 'Your account is active'; ?></strong>
+        <span><?php echo $successMsg ? 'Your changes were saved.' : 'Keep your password strong and your e-mail up to date.'; ?></span>
       </div>
     </div>
   </div>
+  <div class="vp-modal" id="cropModal" hidden role="dialog" aria-modal="true" aria-label="Crop your photo">
+    <div class="vp-modal-box">
+      <h3>Crop your photo</h3>
+      <canvas class="vp-crop" id="cropCanvas" width="320" height="320" tabindex="0" aria-label="Drag to move the photo, arrow keys also work"></canvas>
+      <label class="vp-zoom">Zoom <input type="range" id="cropZoom" min="1" max="3" step="0.01" value="1"></label>
+      <div class="vp-modal-actions">
+        <button type="button" class="vp-mini-btn" id="cropCancel">Cancel</button>
+        <button type="button" class="vp-btn" id="cropOk">Use Photo</button>
+      </div>
+    </div>
+  </div>
+ </div>
 </main>
     </div>
   </div>
@@ -561,6 +1291,7 @@ $h = static function ($s): string {
       var avatarPreview = document.getElementById('avatarPreview');
       var sidebarAvatar = document.getElementById('sidebarAvatar');
       var navbarAvatar = document.getElementById('navbarAvatar');
+      var avatarAlert = document.getElementById('avatarAlert');
 
       function setAllAvatars(src) {
         if (avatarPreview) avatarPreview.src = src;
@@ -568,12 +1299,10 @@ $h = static function ($s): string {
         if (navbarAvatar) navbarAvatar.src = src;
       }
 
-      var avatarAlert = document.getElementById('avatarAlert');
-
       function showAvatarMessage(text, isError) {
         if (!avatarAlert) return;
         avatarAlert.innerHTML =
-          '<div class="alert ' + (isError ? 'alert-danger' : 'alert-success') + '" role="alert">' +
+          '<div class="vp-alert ' + (isError ? 'bad' : 'ok') + '" role="alert">' +
           text.replace(/[<>&]/g, function (c) { return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]; }) +
           '</div>';
       }
@@ -582,36 +1311,128 @@ $h = static function ($s): string {
         b.addEventListener('click', function () { if (avatarInput) avatarInput.click(); });
       });
 
-      if (avatarInput && avatarPreview) {
-        avatarInput.addEventListener('change', function () {
-          var file = avatarInput.files && avatarInput.files[0];
-          if (!file) return;
-          if (!file.type.startsWith('image/')) return;
-
-          var reader = new FileReader();
-          reader.onload = function (e) { setAllAvatars(e.target.result); };
-          reader.readAsDataURL(file);
-
-          var formData = new FormData();
-          formData.append('action', 'update_avatar');
-          formData.append('avatar', file);
-
-          fetch(window.location.href, { method: 'POST', body: formData })
-            .then(function (res) { return res.json(); })
-            .then(function (data) {
-              if (data.ok) {
-                setAllAvatars(data.path + '?t=' + Date.now());
-                showAvatarMessage('Profile updated successfully.', false);
-              } else {
-                showAvatarMessage(data.error || 'Could not save avatar.', true);
-              }
-            })
-            .catch(function () {
-              showAvatarMessage('Could not save avatar. Please check your connection and try again.', true);
-            })
-            .finally(function () { avatarInput.value = ''; });
-        });
+      function upload(blob) {
+        var fd = new FormData();
+        fd.append('action', 'update_avatar');
+        fd.append('avatar', blob, 'avatar.jpg');
+        return fetch(window.location.href, { method: 'POST', body: fd })
+          .then(function (res) { return res.json(); })
+          .then(function (data) {
+            if (data.ok) {
+              setAllAvatars(data.path + '?t=' + Date.now());
+              showAvatarMessage('Profile updated successfully.', false);
+            } else {
+              showAvatarMessage(data.error || 'Could not save avatar.', true);
+            }
+          })
+          .catch(function () {
+            showAvatarMessage('Could not save avatar. Please check your connection and try again.', true);
+          });
       }
+
+      // ---- square crop (drag to move, slider or arrow keys)
+      var modal = document.getElementById('cropModal'), canvas = document.getElementById('cropCanvas'),
+          zoom = document.getElementById('cropZoom'), okBtn = document.getElementById('cropOk'), cancelBtn = document.getElementById('cropCancel');
+      if (!avatarInput || !modal || !canvas) return;
+      var ctx = canvas.getContext('2d'), SIZE = 320, img = null, base = 1, ox = 0, oy = 0, drag = null, objectUrl = null;
+
+      function scale() { return base * parseFloat(zoom.value); }
+      function clamp() {
+        var s = scale(), mx = Math.max(0, (img.width * s - SIZE) / 2), my = Math.max(0, (img.height * s - SIZE) / 2);
+        ox = Math.min(mx, Math.max(-mx, ox));
+        oy = Math.min(my, Math.max(-my, oy));
+      }
+      function paint(g, size, guide) {
+        var k = size / SIZE, s = scale() * k, w = img.width * s, h = img.height * s;
+        g.fillStyle = '#000';
+        g.fillRect(0, 0, size, size);
+        g.drawImage(img, size / 2 + ox * k - w / 2, size / 2 + oy * k - h / 2, w, h);
+        if (guide) {
+          g.beginPath();
+          g.rect(0, 0, size, size);
+          g.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2, true);
+          g.fillStyle = 'rgba(0,0,0,.6)';
+          g.fill('evenodd');
+          g.beginPath();
+          g.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2);
+          g.strokeStyle = '#ff2a2a';
+          g.lineWidth = 2;
+          g.stroke();
+        }
+      }
+      function redraw() { if (img) { clamp(); paint(ctx, SIZE, true); } }
+
+      function closeCrop() {
+        modal.hidden = true;
+        if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; }
+        img = null;
+        avatarInput.value = '';
+      }
+      function openCrop(file) {
+        objectUrl = URL.createObjectURL(file);
+        var im = new Image();
+        im.onload = function () {
+          img = im;
+          base = Math.max(SIZE / im.width, SIZE / im.height);
+          zoom.value = 1; ox = 0; oy = 0;
+          modal.hidden = false;
+          redraw();
+          canvas.focus();
+        };
+        im.onerror = function () {
+          showAvatarMessage('That file could not be read as a picture.', true);
+          closeCrop();
+        };
+        im.src = objectUrl;
+      }
+
+      avatarInput.addEventListener('change', function () {
+        var file = avatarInput.files && avatarInput.files[0];
+        if (!file) return;
+        if (!file.type.startsWith('image/')) { avatarInput.value = ''; return; }
+        if (file.size > 10 * 1024 * 1024) {
+          showAvatarMessage('That picture is larger than 10MB. Choose a smaller JPG or PNG.', true);
+          avatarInput.value = '';
+          return;
+        }
+        openCrop(file);
+      });
+
+      canvas.addEventListener('pointerdown', function (e) {
+        if (!img) return;
+        drag = { x: e.clientX, y: e.clientY, ox: ox, oy: oy };
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener('pointermove', function (e) {
+        if (!drag) return;
+        var k = SIZE / canvas.getBoundingClientRect().width;
+        ox = drag.ox + (e.clientX - drag.x) * k;
+        oy = drag.oy + (e.clientY - drag.y) * k;
+        redraw();
+      });
+      ['pointerup', 'pointercancel'].forEach(function (t) { canvas.addEventListener(t, function () { drag = null; }); });
+      canvas.addEventListener('keydown', function (e) {
+        var d = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[e.key];
+        if (!d || !img) return;
+        e.preventDefault();
+        ox += d[0]; oy += d[1];
+        redraw();
+      });
+      zoom.addEventListener('input', redraw);
+      cancelBtn.addEventListener('click', closeCrop);
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !modal.hidden) closeCrop(); });
+
+      okBtn.addEventListener('click', function () {
+        if (!img) return;
+        var out = document.createElement('canvas');
+        out.width = out.height = 512;
+        paint(out.getContext('2d'), 512, false);
+        okBtn.disabled = true;
+        out.toBlob(function (blob) {
+          if (!blob) { okBtn.disabled = false; showAvatarMessage('Could not prepare the picture.', true); return; }
+          upload(blob).then(function () { okBtn.disabled = false; closeCrop(); });
+        }, 'image/jpeg', 0.9);
+      });
     })();
 
     // Show / hide password buttons
@@ -628,19 +1449,61 @@ $h = static function ($s): string {
       });
     });
 
+    // Buttons stay greyed out until there is something to save
+    (function () {
+      var form = document.getElementById('profileForm');
+      if (!form) return;
+      var fields = ['name', 'email', 'username', 'phone', 'about'].map(function (id) { return document.getElementById(id); })
+        .filter(function (el) { return el && !el.disabled; });
+      var start = fields.map(function (el) { return el.value; });
+      var pwIds = ['current_password', 'password', 'confirm_password'];
+      var saveBtns = form.querySelectorAll('.vp-btn[value="profile"]');
+      var pwBtns = form.querySelectorAll('.vp-btn[value="password"]');
+      function typed(id) { var el = document.getElementById(id); return !!(el && el.value !== ''); }
+      function refresh() {
+        var changed = fields.some(function (el, i) { return el.value !== start[i]; });
+        var pwTyped = pwIds.some(typed);
+        saveBtns.forEach(function (b) { b.disabled = !(changed || pwTyped); });
+        pwBtns.forEach(function (b) { b.disabled = !pwTyped; });
+      }
+      form.addEventListener('input', refresh);
+      refresh();
+    })();
+
     // "Change Password" shortcut
     (function () {
-      var go = document.getElementById('goPassword'), pw = document.getElementById('password');
-      if (go && pw) go.addEventListener('click', function () { pw.scrollIntoView({ behavior: 'smooth', block: 'center' }); pw.focus(); });
+      var go = document.getElementById('goPassword'), cur = document.getElementById('current_password');
+      if (go && cur) go.addEventListener('click', function () { cur.scrollIntoView({ behavior: 'smooth', block: 'center' }); cur.focus(); });
+      else if (go) go.hidden = true;
+    })();
+
+    // Password requirements tick off as you type
+    (function () {
+      var pw = document.getElementById('password'), cf = document.getElementById('confirm_password'), list = document.getElementById('pwReq');
+      if (!pw || !cf || !list) return;
+      function mark(key, ok) {
+        var li = list.querySelector('[data-req="' + key + '"]');
+        if (li) li.classList.toggle('met', ok);
+      }
+      function check() {
+        var v = pw.value;
+        mark('len', v.length >= 8);
+        mark('upper', /[A-Z]/.test(v));
+        mark('num', /[0-9]/.test(v));
+        mark('match', v !== '' && v === cf.value);
+      }
+      pw.addEventListener('input', check);
+      cf.addEventListener('input', check);
+      check();
     })();
 
     // Live "Available" check for the user name
     (function () {
       var input = document.getElementById('username'), badge = document.getElementById('unameState'), timer = null;
-      if (!input || !badge) return;
+      if (!input || !badge || input.disabled) return;
       function show(ok, text) {
         badge.hidden = false;
-        badge.className = 'mp-state ' + (ok ? 'ok' : 'bad');
+        badge.className = 'vp-badge ' + (ok ? 'ok' : 'bad');
         badge.textContent = text;
       }
       input.addEventListener('input', function () {

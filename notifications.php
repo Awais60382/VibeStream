@@ -19,6 +19,12 @@ require_once __DIR__ . '/connection.php';
 require_once __DIR__ . '/notifications-store.php';
 
 $isAdmin = isset($_SESSION['AdminSession']) || (isset($_SESSION['role']) && strcasecmp((string)$_SESSION['role'], 'Admin') === 0);
+$useAdminShell = $isAdmin && !empty($_SESSION['AdminSession']);
+$notificationPageUrl = $useAdminShell ? '../notifications.php' : 'notifications.php';
+$notificationApiUrl = $useAdminShell ? '../notifications-api.php' : 'notifications-api.php';
+if ($useAdminShell && empty($_SESSION['csrf'])) {
+    $_SESSION['csrf'] = bin2hex(random_bytes(16));
+}
 
 if (empty($_SESSION['notif_settings_csrf'])) {
     $_SESSION['notif_settings_csrf'] = bin2hex(random_bytes(32));
@@ -36,6 +42,9 @@ if ($uid <= 0 && !empty($_SESSION['username']) && $hasDb) {
             $_SESSION['user_id'] = $uid;
         }
     } catch (Throwable $e) {}
+}
+if ($uid > 0 && empty($_SESSION['user_id'])) {
+    $_SESSION['user_id'] = $uid;
 }
 
 $e = static function ($v): string {
@@ -260,8 +269,45 @@ $prefRows = [
     ],
 ];
 
-$activeTab = $_GET['tab'] ?? 'settings';
-$items = (isset($conn) && $conn instanceof mysqli && $uid > 0) ? vs_notifications_list($conn, $uid, 50) : [];
+$activeTab = ($_GET['tab'] ?? 'feed') === 'settings' ? 'settings' : 'feed';
+$notificationPage = max(1, (int)($_GET['page'] ?? 1));
+$notificationsPerPage = 6;
+$totalNotifications = 0;
+$notificationPages = 1;
+$notificationLoadError = '';
+$items = [];
+if (isset($conn) && $conn instanceof mysqli && $uid > 0) {
+    try {
+        $countStmt = $conn->prepare('SELECT COUNT(*) FROM user_notifications WHERE user_id = ?');
+        if (!$countStmt) {
+            throw new RuntimeException('Could not prepare notification count query.');
+        }
+        $countStmt->bind_param('i', $uid);
+        $countStmt->execute();
+        $totalNotifications = (int)$countStmt->get_result()->fetch_row()[0];
+        $countStmt->close();
+
+        $notificationPages = max(1, (int)ceil($totalNotifications / $notificationsPerPage));
+        $notificationPage = min($notificationPage, $notificationPages);
+        $offset = ($notificationPage - 1) * $notificationsPerPage;
+        $listStmt = $conn->prepare(
+            'SELECT id, type, channel_name, actor, video_id, title, message, link, is_read, created_at
+             FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?'
+        );
+        if (!$listStmt) {
+            throw new RuntimeException('Could not prepare notification list query.');
+        }
+        $listStmt->bind_param('iii', $uid, $notificationsPerPage, $offset);
+        $listStmt->execute();
+        $items = $listStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $listStmt->close();
+    } catch (Throwable $error) {
+        error_log('Notifications page could not load user notifications: ' . $error->getMessage());
+        $notificationLoadError = 'Notifications could not be loaded. Please try again.';
+    }
+} else {
+    $notificationLoadError = 'Notifications could not be loaded. Please try again.';
+}
 $unreadCount = (isset($conn) && $conn instanceof mysqli && $uid > 0) ? vs_notifications_unread_count($conn, $uid) : 0;
 
 $css = vs_notification_css() . <<<'CSS'
@@ -537,12 +583,199 @@ html[data-theme="light"] .notif-feed-card {
 }
 .notif-feed-card .vs-n-list { max-height: none; background: transparent; }
 
+/* Screenshot-matched notification activity feed */
+html:not([data-theme="light"]) {
+    --na-bg: #090708; --na-card: #10090a; --na-text: #f5f1f1; --na-muted: #b6aaac;
+    --na-cyan: #ff343c; --na-cyan-text: #ff343c; --na-pink: #ff343c; --na-violet: #b80e16;
+    --na-line: rgba(255, 42, 50, .36); --na-chip: #14090a; --na-glow-text: 0 0 10px rgba(255,42,50,.24);
+}
+html[data-theme="light"] {
+    --na-bg: #f6f2f2; --na-card: #fff; --na-text: #261b1c; --na-muted: #766668;
+    --na-cyan: #df1620; --na-cyan-text: #c41620; --na-pink: #f12d35; --na-violet: #a50d15;
+    --na-line: rgba(194, 27, 35, .28); --na-chip: #fff; --na-glow-text: none;
+}
+html:not([data-theme="light"]) body {
+    background:
+        radial-gradient(820px 420px at 100% 0,rgba(255,26,26,.10),transparent 68%),
+        radial-gradient(680px 420px at 0 100%,rgba(255,26,26,.055),transparent 70%),
+        #090708 !important;
+}
+html[data-theme="light"] body { background:#f6f2f2 !important; }
+.yt-container { max-width:1040px; }
+.notif-hero {
+    position:relative; isolation:isolate; display:flex; align-items:center; justify-content:space-between;
+    gap:18px; min-height:104px; margin-bottom:16px; padding:10px 0;
+}
+.notif-hero::before {
+    content:""; position:absolute; inset:-24px -20px 0; z-index:-1; pointer-events:none;
+    background:
+        linear-gradient(132deg,transparent 0 56%,rgba(255,26,30,.11) 56% 64%,transparent 64% 69%,rgba(255,26,30,.08) 69% 76%,transparent 76%),
+        linear-gradient(90deg,rgba(255,26,26,.08),transparent 50%);
+}
+.notif-hero-copy { display:flex; align-items:center; gap:20px; min-width:0; }
+.notif-hero-icon {
+    width:82px; height:76px; flex:0 0 82px; display:grid; place-items:center;
+    border:1px solid rgba(255,42,50,.46); border-radius:14px;
+    background:linear-gradient(145deg,#321014,#17090b);
+    color:#ff343c; font-size:2.6rem; box-shadow:0 0 22px rgba(255,26,26,.20);
+}
+.notif-hero-copy h1 {
+    margin:0; color:#f8f4f4; font-size:38px; line-height:1.15; font-weight:800; letter-spacing:-.03em;
+    background:none; filter:none; -webkit-text-fill-color:currentColor;
+}
+.notif-hero-copy h1 span { color:#ff343c; }
+.notif-hero-copy p { margin:5px 0 0; color:#d0c6c8; font-size:16px; }
+.notif-hero-actions { display:flex; align-items:center; justify-content:flex-end; gap:10px; }
+.notif-settings-link, .notif-clear-all {
+    min-height:42px; display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    border:1px solid #ff2a32; border-radius:9px; background:#10090a; color:#fff;
+    text-decoration:none; font-size:14px; font-weight:650; transition:background .16s,box-shadow .16s;
+}
+.notif-settings-link { width:42px; color:#f4eeee; }
+.notif-clear-all { padding:0 16px; cursor:pointer; }
+.notif-mark-all-form { margin:0; }
+.notif-mark-all {
+    min-height:42px; display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    padding:0 13px; border:1px solid rgba(255,42,50,.48); border-radius:9px;
+    background:transparent; color:#ff8589; font:inherit; font-size:13px; font-weight:600; cursor:pointer;
+}
+.notif-mark-all:hover { background:rgba(255,42,50,.12); color:#fff; }
+.notif-settings-link:hover, .notif-clear-all:hover {
+    background:linear-gradient(135deg,#e81720,#a90d15); color:#fff;
+    box-shadow:0 0 16px rgba(255,26,26,.25);
+}
+.notif-clear-all:disabled { opacity:.55; cursor:wait; }
+.notif-clear-status { position:absolute; right:0; top:calc(100% + 2px); color:#ff7378; font-size:12px; }
+
+.notif-feed-card {
+    overflow:hidden; padding:10px 8px 0; border:1px solid rgba(255,42,50,.38);
+    border-radius:14px; background:linear-gradient(145deg,#12090a,#0c0809);
+    box-shadow:0 14px 36px rgba(0,0,0,.28),0 0 20px -12px rgba(255,26,26,.44);
+    -webkit-backdrop-filter:none; backdrop-filter:none;
+}
+.notif-feed-card::before { display:none; }
+.notif-feed-list { display:grid; gap:8px; }
+.notif-row {
+    position:relative; display:grid !important; grid-template-columns:58px minmax(0,1fr) 10px 96px 116px;
+    align-items:center; gap:12px; min-height:76px; padding:8px 14px;
+    border:1px solid rgba(255,255,255,.07); border-left:5px solid var(--notif-accent,#ff343c);
+    border-radius:10px; background:linear-gradient(110deg,rgba(39,18,19,.78),rgba(17,11,12,.98));
+    color:#f4eeee; transition:background .16s,border-color .16s;
+}
+.notif-row:hover { background:linear-gradient(110deg,rgba(54,22,24,.92),rgba(19,12,13,.98)); border-color:rgba(255,42,50,.26); }
+.notif-row.unread { background:linear-gradient(110deg,rgba(49,19,21,.90),rgba(17,11,12,.98)); }
+.notif-link { grid-column:1 / 3; min-width:0; display:flex; align-items:center; gap:12px; color:inherit; text-decoration:none; }
+.notif-link:hover { color:inherit; }
+.notif-link:focus-visible { outline:2px solid #ff343c; outline-offset:3px; border-radius:8px; }
+.notif-type-icon {
+    width:56px; height:56px; display:grid; place-items:center; border-radius:50%;
+    background:rgba(255,255,255,.07); color:var(--notif-accent);
+    font-size:2rem; box-shadow:0 0 18px rgba(255,42,50,.12);
+}
+@supports (background:color-mix(in srgb,red,black)) {
+    .notif-type-icon { background:color-mix(in srgb,var(--notif-accent) 24%,#10090a); box-shadow:0 0 18px color-mix(in srgb,var(--notif-accent) 24%,transparent); }
+}
+.notif-type-user { --notif-accent:#ff3038; }
+.notif-type-membership { --notif-accent:#ffb000; }
+.notif-type-payment { --notif-accent:#258bff; }
+.notif-type-security { --notif-accent:#ff3038; }
+.notif-type-content { --notif-accent:#b027ff; }
+.notif-type-system { --notif-accent:#28d66f; }
+.notif-type-default { --notif-accent:#ff343c; }
+.notif-copy { min-width:0; display:flex; flex-direction:column; gap:4px; }
+.notif-copy strong { overflow:hidden; color:#f7f3f3; font-size:16px; line-height:1.25; font-weight:750; text-overflow:ellipsis; white-space:nowrap; }
+.notif-copy > span { overflow:hidden; color:#cfc5c7; font-size:14px; line-height:1.3; text-overflow:ellipsis; white-space:nowrap; }
+.notif-time { color:#e4dcdd; font-size:13px; white-space:nowrap; }
+.notif-unread-dot { width:10px; height:10px; border-radius:50%; background:#ff242e; box-shadow:0 0 10px rgba(255,26,26,.35); }
+.notif-unread-dot.is-read { opacity:.55; }
+.notif-mark-read {
+    min-height:40px; display:inline-flex; align-items:center; justify-content:center; gap:7px;
+    padding:0 11px; border:1px solid #ff2a32; border-radius:9px; background:transparent;
+    color:#ff343c; font:inherit; font-size:13px; font-weight:650; white-space:nowrap; cursor:pointer;
+}
+.notif-mark-read:hover { background:rgba(255,42,50,.14); box-shadow:0 0 12px rgba(255,26,26,.18); }
+.notif-mark-read.is-read, .notif-mark-read:disabled {
+    border-color:#777173; background:rgba(120,112,114,.08); color:#b9b1b2; cursor:default; box-shadow:none;
+}
+.notif-more { position:absolute; right:130px; top:50%; z-index:4; margin:0; opacity:0; transform:translateY(-50%); transition:opacity .15s; }
+.notif-row:hover .notif-more, .notif-more:focus-visible { opacity:1; }
+.notif-more-menu { top:calc(100% - 8px); right:124px; }
+.notif-feed-footer {
+    min-height:64px; display:flex; align-items:center; justify-content:space-between; gap:14px;
+    padding:12px 6px; color:#e6dfe0; font-size:14px;
+}
+.notif-pager { display:flex; align-items:center; gap:7px; }
+.notif-pager a, .notif-pager span {
+    min-width:36px; height:36px; display:grid; place-items:center; padding:0 8px;
+    border:1px solid rgba(255,42,50,.26); border-radius:8px; background:#140b0c;
+    color:#f4eeee; font-size:14px; font-weight:650; text-decoration:none;
+}
+.notif-pager a:hover { border-color:#ff343c; color:#fff; }
+.notif-pager .is-current { border-color:#ff343c; background:linear-gradient(135deg,#ff343c,#bd0e17); color:#fff; box-shadow:0 0 12px rgba(255,26,26,.25); }
+.notif-pager .notif-pager-gap { min-width:20px; border-color:transparent; background:transparent; }
+.notif-empty { min-height:220px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; color:#b6aaac; text-align:center; }
+.notif-empty > i { color:#ff343c; font-size:2.4rem; }
+.notif-empty strong { color:#f4eeee; font-size:17px; }
+
+html[data-theme="light"] .notif-hero-copy h1 { color:#251b1c; }
+html[data-theme="light"] .notif-hero-copy p { color:#62585a; }
+html[data-theme="light"] .notif-hero-icon { background:linear-gradient(145deg,#fff,#fff0f0); }
+html[data-theme="light"] .notif-settings-link, html[data-theme="light"] .notif-clear-all { background:#fff; color:#b41620; }
+html[data-theme="light"] .notif-mark-all { color:#b41620; }
+html[data-theme="light"] .notif-feed-card { border-color:rgba(194,27,35,.30); background:#fff; }
+html[data-theme="light"] .notif-row, html[data-theme="light"] .notif-row.unread { background:#fff; border-color:rgba(70,30,32,.10); border-left-color:var(--notif-accent,#df1620); color:#261b1c; }
+html[data-theme="light"] .notif-row:hover { background:#fff7f7; border-color:rgba(194,27,35,.26); }
+html[data-theme="light"] .notif-type-icon { background:rgba(194,27,35,.08); }
+@supports (background:color-mix(in srgb,red,black)) {
+    html[data-theme="light"] .notif-type-icon { background:color-mix(in srgb,var(--notif-accent) 12%,#fff); }
+}
+html[data-theme="light"] .notif-copy strong { color:#261b1c; }
+html[data-theme="light"] .notif-copy > span, html[data-theme="light"] .notif-time { color:#5f5557; }
+html[data-theme="light"] .notif-feed-footer { color:#403638; }
+html[data-theme="light"] .notif-pager a, html[data-theme="light"] .notif-pager span { background:#fff; color:#342729; }
+html[data-theme="light"] .notif-pager .is-current { background:linear-gradient(135deg,#ff343c,#bd0e17); color:#fff; }
+html[data-theme="light"] .notif-empty { color:#766668; }
+html[data-theme="light"] .notif-empty strong { color:#261b1c; }
+
+/* row accent colours (left border matches the type) */
+.notif-row-user, .notif-row-security { --notif-accent:#ff3038; }
+.notif-row-membership { --notif-accent:#ffb000; }
+.notif-row-payment { --notif-accent:#258bff; }
+.notif-row-content { --notif-accent:#b027ff; }
+.notif-row-system { --notif-accent:#c026d3; }
+.notif-row-default { --notif-accent:#ff343c; }
+.notif-unread-dot { justify-self:end; }
+
+/* icon styles from the mockup */
+html .notif-type-icon.notif-type-user { background:#d71d27; color:#fff; box-shadow:0 0 18px rgba(255,42,50,.4); }
+html .notif-type-icon.notif-type-payment { background:#1668e3; color:#fff; box-shadow:0 0 18px rgba(37,139,255,.4); }
+html .notif-type-icon.notif-type-membership,
+html .notif-type-icon.notif-type-security { background:transparent; box-shadow:none; }
+html .notif-type-icon.notif-type-content { background:linear-gradient(135deg,#8a45ff,#5a2fd8); color:#fff; border-radius:16px; box-shadow:0 0 18px rgba(138,69,255,.4); }
+html .notif-type-icon.notif-type-system { background:rgba(34,229,138,.1); color:#22d66f; box-shadow:none; }
+
 ::selection { background: rgba(255, 46, 147, 0.45); color: #fff; }
 
 @media (max-width: 768px) {
     .yt-section { flex-direction: column; gap: 16px; padding: 22px 20px; }
     .yt-section-title { width: 100%; }
     .yt-section-items { gap: 22px; }
+    .notif-hero { align-items:flex-start; flex-wrap:wrap; padding:10px 0 18px; }
+    .notif-hero-icon { width:58px; height:58px; flex-basis:58px; font-size:1.8rem; }
+    .notif-hero-copy { gap:12px; }
+    .notif-hero-copy h1 { font-size:30px; }
+    .notif-hero-copy p { font-size:13px; }
+    .notif-hero-actions { width:100%; justify-content:flex-end; }
+    .notif-row { grid-template-columns:48px minmax(0,1fr) 42px; gap:10px; padding:9px; }
+    .notif-link { grid-column:1 / 3; }
+    .notif-type-icon { width:44px; height:44px; font-size:1.55rem; }
+    .notif-time { grid-column:2; grid-row:2; }
+    .notif-unread-dot { display:none; }
+    .notif-mark-read { grid-column:3; grid-row:2; justify-self:end; min-height:30px; padding:0 5px; font-size:11px; }
+    .notif-more { position:static; grid-column:3; grid-row:1; justify-self:end; width:30px; height:26px; margin:0; opacity:1; transform:none; }
+    .notif-more-menu { top:calc(100% - 8px); right:8px; }
+    .notif-feed-footer { align-items:flex-start; flex-direction:column; }
+    .notif-pager { align-self:flex-end; max-width:100%; flex-wrap:wrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -550,6 +783,85 @@ html[data-theme="light"] .notif-feed-card {
     .yt-readall:hover { transform: none; }
 }
 CSS;
+
+if ($useAdminShell) {
+    $css .= <<<'ADMIN_CSS'
+.admin-content.notif-admin-content { padding:0!important; min-height:calc(100vh - 110px); }
+.notif-admin-content .yt-container { width:100%; max-width:none; margin:0; padding:28px 12px 28px; }
+.notif-admin-content .notif-hero { min-height:110px; margin-bottom:32px; padding:0 18px 0 20px; }
+.notif-admin-content .notif-hero-copy { gap:40px; }
+.notif-admin-content .notif-hero-icon {
+    width:122px; height:110px; flex-basis:122px; border-radius:20px; font-size:3.5rem;
+    background:linear-gradient(145deg,#351012,#1b0809);
+}
+.notif-admin-content .notif-hero-copy h1 { font-size:50px; line-height:1.08; }
+.notif-admin-content .notif-hero-copy p { margin-top:8px; font-size:20px; }
+.notif-admin-content .notif-hero-actions { gap:16px; }
+.notif-admin-content .notif-settings-link { width:42px; min-height:46px; border-color:rgba(255,42,50,.55); background:transparent; }
+.notif-admin-content .notif-mark-all { min-height:46px; padding:0 10px; border-color:rgba(255,42,50,.4); font-size:14px; }
+.notif-admin-content .notif-clear-all { min-height:56px; padding:0 22px; border-radius:12px; font-size:18px; }
+html:not([data-theme="light"]) .admin-shell .notif-admin-content {
+    background:radial-gradient(850px 360px at 100% 0,rgba(255,26,32,.09),transparent 58%),#090909!important;
+}
+html:not([data-theme="light"]) .admin-shell .notif-admin-content .notif-feed-card {
+    padding:0 10px; border-radius:14px; background:#090708!important;
+    border-color:rgba(255,42,50,.46)!important; box-shadow:0 14px 36px rgba(0,0,0,.32),0 0 24px -14px rgba(255,26,26,.5)!important;
+}
+html[data-theme="light"] .admin-shell .notif-admin-content .notif-feed-card {
+    padding:0 10px; border-radius:14px; background:#fff!important;
+    border-color:rgba(194,27,35,.30)!important; box-shadow:0 8px 26px rgba(45,15,15,.07)!important;
+}
+.notif-admin-content .notif-feed-list { gap:11px; }
+.notif-admin-content .notif-row {
+    grid-template-columns:80px minmax(0,1fr) 14px 120px 154px; gap:18px;
+    min-height:94px; padding:7px 22px 7px 32px; border-radius:11px;
+    border-color:rgba(255,255,255,.09); border-left-width:8px;
+    background:linear-gradient(110deg,rgba(35,17,18,.84),rgba(14,10,11,.99));
+}
+.notif-admin-content .notif-row.unread { background:linear-gradient(110deg,rgba(45,17,19,.94),rgba(14,10,11,.99)); }
+.notif-admin-content .notif-link { gap:34px; }
+.notif-admin-content .notif-type-icon { width:80px; height:80px; font-size:3rem; }
+.notif-admin-content .notif-copy { gap:5px; }
+.notif-admin-content .notif-copy strong { font-size:22px; }
+.notif-admin-content .notif-copy > span { font-size:18px; line-height:1.35; }
+.notif-admin-content .notif-time { font-size:17px; }
+.notif-admin-content .notif-unread-dot { width:14px; height:14px; }
+.notif-admin-content .notif-mark-read { min-height:52px; padding:0 14px; border-radius:12px; font-size:16px; }
+.notif-admin-content .notif-feed-footer { min-height:88px; padding:15px 8px 16px; font-size:19px; }
+.notif-admin-content .notif-pager { gap:10px; }
+.notif-admin-content .notif-pager a, .notif-admin-content .notif-pager span { min-width:49px; height:49px; font-size:19px; }
+.notif-admin-content .notif-pager .notif-pager-gap { min-width:24px; }
+html[data-theme="light"] .notif-admin-content .notif-row,
+html[data-theme="light"] .notif-admin-content .notif-row.unread { background:#fff; }
+@media (max-width:900px) {
+    .notif-admin-content .yt-container { padding:22px 12px 24px; }
+    .notif-admin-content .notif-hero-copy { gap:20px; }
+    .notif-admin-content .notif-hero-icon { width:92px; height:82px; flex-basis:92px; font-size:2.8rem; }
+    .notif-admin-content .notif-hero-copy h1 { font-size:40px; }
+    .notif-admin-content .notif-row { grid-template-columns:64px minmax(0,1fr) 12px 100px 130px; gap:12px; padding-left:20px; }
+    .notif-admin-content .notif-link { gap:18px; }
+    .notif-admin-content .notif-type-icon { width:64px; height:64px; font-size:2.5rem; }
+    .notif-admin-content .notif-copy strong { font-size:18px; }
+    .notif-admin-content .notif-copy > span { font-size:15px; }
+    .notif-admin-content .notif-mark-read { min-height:44px; font-size:14px; }
+}
+@media (max-width:768px) {
+    .notif-admin-content .notif-hero { margin-bottom:18px; }
+    .notif-admin-content .notif-hero-copy { gap:12px; }
+    .notif-admin-content .notif-hero-icon { width:58px; height:58px; flex-basis:58px; font-size:1.8rem; }
+    .notif-admin-content .notif-hero-copy h1 { font-size:30px; }
+    .notif-admin-content .notif-hero-copy p { font-size:13px; }
+    .notif-admin-content .notif-row { grid-template-columns:48px minmax(0,1fr) 42px; gap:10px; padding:9px; }
+    .notif-admin-content .notif-link { grid-column:1 / 3; gap:10px; }
+    .notif-admin-content .notif-type-icon { width:44px; height:44px; font-size:1.55rem; }
+    .notif-admin-content .notif-copy strong { font-size:15px; }
+    .notif-admin-content .notif-copy > span { font-size:13px; }
+    .notif-admin-content .notif-time { font-size:12px; }
+    .notif-admin-content .notif-feed-footer { font-size:14px; }
+    .notif-admin-content .notif-pager a, .notif-admin-content .notif-pager span { min-width:34px; height:34px; font-size:14px; }
+}
+ADMIN_CSS;
+}
 
 $js = <<<'JS'
 (function () {
@@ -601,7 +913,7 @@ $js = <<<'JS'
 
     function saveSettings() {
         if (status) status.textContent = 'Saving...';
-        fetch('notifications.php', {
+        fetch(form.getAttribute('data-settings-url') || 'notifications.php', {
             method: 'POST',
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
             body: new FormData(form),
@@ -624,41 +936,284 @@ $js = <<<'JS'
     form.addEventListener('submit', function (e) { e.preventDefault(); });
     form.addEventListener('change', saveSettings);
 })();
+
+(function () {
+    var clearButton = document.getElementById('notifClearAll');
+    var clearStatus = document.getElementById('notifClearStatus');
+    if (clearButton) {
+        clearButton.addEventListener('click', function () {
+            if (!window.confirm('Clear all notifications? This cannot be undone.')) return;
+            clearButton.disabled = true;
+            if (clearStatus) clearStatus.textContent = 'Clearing notifications...';
+            var body = new URLSearchParams({
+                action: 'clear',
+                csrf: clearButton.getAttribute('data-csrf') || ''
+            });
+            fetch(clearButton.getAttribute('data-api') || 'notifications-api.php', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: body
+            }).then(function (response) {
+                return response.json();
+            }).then(function (result) {
+                if (!result || !result.success) {
+                    throw new Error(result && result.error ? result.error : 'Could not clear notifications.');
+                }
+                window.location.href = clearButton.getAttribute('data-page-url') || 'notifications.php?tab=feed';
+            }).catch(function (error) {
+                if (clearStatus) clearStatus.textContent = error.message || 'Could not clear notifications. Try again.';
+                clearButton.disabled = false;
+            });
+        });
+    }
+
+    document.addEventListener('click', function (event) {
+        var more = event.target.closest && event.target.closest('[data-vs-n-more]');
+        if (more) {
+            var menu = more.parentNode.querySelector('.vs-n-menu');
+            var showMenu = menu && menu.hidden;
+            document.querySelectorAll('.vs-n-menu').forEach(function (item) {
+                item.hidden = true;
+            });
+            if (menu) menu.hidden = !showMenu;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return;
+        }
+        if (!event.target.closest || !event.target.closest('.vs-n-menu')) {
+            document.querySelectorAll('.vs-n-menu').forEach(function (item) {
+                item.hidden = true;
+            });
+        }
+
+        var link = event.target.closest && event.target.closest('.notif-link');
+        var page = document.querySelector('.yt-container[data-admin-shell="1"]');
+        if (link && page) {
+            var linkedRow = link.closest('.notif-row');
+            if (linkedRow && linkedRow.classList.contains('unread')) {
+                var linkBody = new URLSearchParams({
+                    action: 'read',
+                    id: linkedRow.getAttribute('data-id') || '',
+                    csrf: linkedRow.getAttribute('data-csrf') || ''
+                });
+                fetch(linkedRow.getAttribute('data-api') || 'notifications-api.php', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    keepalive: true,
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: linkBody
+                }).catch(function () {});
+            }
+        }
+
+        var button = event.target.closest && event.target.closest('[data-notif-action]');
+        if (!button) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+
+        var row = button.closest('.notif-row');
+        var action = button.getAttribute('data-notif-action');
+        var status = document.getElementById('notifClearStatus');
+        if (!row) {
+            if (status) status.textContent = 'Notifications are unavailable. Refresh the page and try again.';
+            return;
+        }
+
+        button.disabled = true;
+        if (status) status.textContent = '';
+        var body = new URLSearchParams({
+            action: action,
+            id: row.getAttribute('data-id') || '',
+            csrf: row.getAttribute('data-csrf') || ''
+        });
+        fetch(row.getAttribute('data-api') || 'notifications-api.php', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: body
+        }).then(function (response) {
+            return response.json();
+        }).then(function (result) {
+            if (!result || !result.success) {
+                throw new Error(result && result.error ? result.error : 'Could not update this notification.');
+            }
+            if (action === 'delete') {
+                window.location.reload();
+                return;
+            }
+            row.classList.remove('unread');
+            var dot = row.querySelector('.notif-unread-dot');
+            if (dot) dot.classList.add('is-read');
+            button.classList.add('is-read');
+            button.innerHTML = '<i class="bi bi-check-lg" aria-hidden="true"></i> Read';
+            button.disabled = true;
+            document.querySelectorAll('[data-vs-badge]').forEach(function (badge) {
+                if (result.unread > 0) {
+                    badge.textContent = result.unread > 99 ? '99+' : String(result.unread);
+                    badge.hidden = false;
+                } else {
+                    badge.hidden = true;
+                }
+            });
+        }).catch(function (error) {
+            button.disabled = false;
+            if (status) status.textContent = error.message || 'Could not update this notification. Try again.';
+        });
+    }, true);
+})();
 JS;
 
-vs_page_start('Notifications', 'notifications', $css);
+if ($useAdminShell) {
+    $GLOBALS['vsAdminDocumentBase'] = 'adminpanel/';
+    require_once __DIR__ . '/adminpanel/header.php';
+    echo '<style>' . $css . '</style>';
+} else {
+    vs_page_start('Notifications', 'notifications', $css);
+}
 ?>
-<div class="yt-container">
-    <div class="yt-topbar">
-        <h1>Notifications</h1>
-        <div class="yt-tabs">
-            <a href="notifications.php?tab=settings" class="yt-tab-btn<?= $activeTab !== 'feed' ? ' active' : '' ?>">Settings</a>
-            <a href="notifications.php?tab=feed" class="yt-tab-btn<?= $activeTab === 'feed' ? ' active' : '' ?>">
-                Activity Feed <?= $unreadCount > 0 ? '(' . (int)$unreadCount . ')' : '' ?>
-            </a>
+<?php if ($useAdminShell): ?>
+<main class="admin-content p-3 p-lg-4 notif-admin-content">
+<?php endif; ?>
+<div class="yt-container" data-admin-shell="<?= $useAdminShell ? '1' : '0' ?>">
+    <?php if ($activeTab === 'feed'): ?>
+        <header class="notif-hero">
+            <div class="notif-hero-copy">
+                <span class="notif-hero-icon" aria-hidden="true"><i class="bi bi-bell-fill"></i></span>
+                <div>
+                    <h1>Noti<span>fications</span></h1>
+                    <p>View and manage system notifications</p>
+                </div>
+            </div>
+            <div class="notif-hero-actions">
+                <?php if (!$useAdminShell): ?>
+                    <a class="notif-settings-link" href="<?= $e($notificationPageUrl) ?>?tab=settings" aria-label="Notification settings" title="Notification settings"><i class="bi bi-gear-fill" aria-hidden="true"></i></a>
+                <?php endif; ?>
+                <?php if ($unreadCount > 0 && !$useAdminShell): ?>
+                    <form method="post" action="<?= $e($notificationPageUrl) ?>" class="notif-mark-all-form">
+                        <input type="hidden" name="action" value="read_all">
+                        <button class="notif-mark-all" type="submit"><i class="bi bi-check2-all" aria-hidden="true"></i> Mark all read</button>
+                    </form>
+                <?php endif; ?>
+                <?php if ($totalNotifications > 0): ?>
+                    <button class="notif-clear-all" type="button" id="notifClearAll" data-api="<?= $e($notificationApiUrl) ?>" data-page-url="<?= $e($notificationPageUrl) ?>?tab=feed" data-csrf="<?= $e($_SESSION['csrf'] ?? '') ?>"><i class="bi bi-trash3-fill" aria-hidden="true"></i> Clear All</button>
+                <?php endif; ?>
+                <span class="notif-clear-status" id="notifClearStatus" role="status" aria-live="polite"></span>
+            </div>
+        </header>
+    <?php else: ?>
+        <div class="yt-topbar">
+            <h1>Notifications</h1>
+            <div class="yt-tabs">
+                <a href="<?= $e($notificationPageUrl) ?>?tab=settings" class="yt-tab-btn active">Settings</a>
+                <a href="<?= $e($notificationPageUrl) ?>?tab=feed" class="yt-tab-btn">Activity Feed <?= $unreadCount > 0 ? '(' . (int)$unreadCount . ')' : '' ?></a>
+            </div>
         </div>
-    </div>
+    <?php endif; ?>
 
     <?php if ($activeTab === 'feed'): ?>
-        <!-- Activity Feed Tab -->
-        <div class="yt-feed-head">
-            <p class="yt-feed-intro">Recent activity from channels you subscribe to, likes, and comments.</p>
-            <?php if ($unreadCount > 0): ?>
-                <form method="post" style="margin:0;">
-                    <input type="hidden" name="action" value="read_all">
-                    <button type="submit" class="yt-readall">Mark all as read</button>
-                </form>
-            <?php endif; ?>
-        </div>
-        <div class="notif-feed-card" data-vs-notif data-signed="1" data-csrf="<?= htmlspecialchars($_SESSION['csrf'] ?? '') ?>" data-api="notifications-api.php">
-            <div class="vs-n-list" data-vs-n-list>
-                <?= vs_notification_list_html($items) ?>
+        <div class="notif-feed-card">
+            <div class="notif-feed-list" id="notifFeedList">
+                <?php if ($notificationLoadError !== ''): ?>
+                    <div class="notif-empty" role="alert"><?= $e($notificationLoadError) ?></div>
+                <?php elseif (!$items): ?>
+                    <div class="notif-empty">
+                        <i class="bi bi-bell-slash" aria-hidden="true"></i>
+                        <strong>Your notifications live here</strong>
+                        <span>Nothing new right now.</span>
+                    </div>
+                <?php else:
+                    $notifMeta = [
+                        'video' => ['New Content Uploaded', 'bi-play-fill', 'content'],
+                        'short' => ['New Content Uploaded', 'bi-play-fill', 'content'],
+                        'content_uploaded' => ['New Content Uploaded', 'bi-play-fill', 'content'],
+                        'upload' => ['New Content Uploaded', 'bi-play-fill', 'content'],
+                        'subscriber' => ['New User Registered', 'bi-person-plus-fill', 'user'],
+                        'new_user' => ['New User Registered', 'bi-person-plus-fill', 'user'],
+                        'user_registered' => ['New User Registered', 'bi-person-plus-fill', 'user'],
+                        'comment' => ['New Comment', 'bi-chat-left-text-fill', 'user'],
+                        'reply' => ['New Reply', 'bi-reply-fill', 'user'],
+                        'mention' => ['You Were Mentioned', 'bi-at', 'user'],
+                        'like' => ['New Like', 'bi-heart-fill', 'payment'],
+                        'comment_like' => ['Comment Liked', 'bi-heart-fill', 'payment'],
+                        'heart' => ['Comment Liked', 'bi-heart-fill', 'payment'],
+                        'premium' => ['New Membership Purchase', 'bi-crown-fill', 'membership'],
+                        'membership_purchase' => ['New Membership Purchase', 'bi-crown-fill', 'membership'],
+                        'premium_purchase' => ['New Membership Purchase', 'bi-crown-fill', 'membership'],
+                        'payment' => ['Payment Received', 'bi-currency-dollar', 'payment'],
+                        'payment_received' => ['Payment Received', 'bi-currency-dollar', 'payment'],
+                        'admin_login_failed' => ['Failed Login Attempt', 'bi-exclamation-triangle-fill', 'security'],
+                        'failed_login' => ['Failed Login Attempt', 'bi-exclamation-triangle-fill', 'security'],
+                        'system' => ['System Update', 'bi-gear-fill', 'system'],
+                        'system_update' => ['System Update', 'bi-gear-fill', 'system'],
+                        'message' => ['New Message', 'bi-envelope-fill', 'system'],
+                    ];
+                    foreach ($items as $item):
+                        $notifType = strtolower((string)($item['type'] ?? ''));
+                        $meta = $notifMeta[$notifType] ?? ['New Notification', 'bi-bell-fill', 'default'];
+                        $isRead = (int)($item['is_read'] ?? 0) === 1;
+                        $notifMessage = trim((string)($item['message'] ?? ''));
+                        $notifLink = trim((string)($item['link'] ?? ''));
+                        if ($notifMessage === '') {
+                            $notifMessage = trim((string)($item['title'] ?? '')) ?: 'You have a new notification.';
+                        }
+                        if ($notifLink === '') {
+                            $notifLink = 'notifications.php';
+                        }
+                        $notifTime = vs_notification_time_ago((string)($item['created_at'] ?? ''));
+                        $notifTime = preg_replace('/^(\d+) minutes? ago$/', '$1 min ago', $notifTime);
+                ?>
+                    <article class="vs-n-item notif-row notif-row-<?= $e($meta[2]) ?><?= $isRead ? '' : ' unread' ?>" data-id="<?= (int)$item['id'] ?>" data-type="<?= $e($notifType) ?>" data-api="<?= $e($notificationApiUrl) ?>" data-csrf="<?= $e($_SESSION['csrf'] ?? '') ?>">
+                        <a class="vs-n-link notif-link" href="<?= $e($useAdminShell && !preg_match('~^(?:[a-z][a-z0-9+.-]*:|/|\.\./|#)~i', $notifLink) ? '../' . $notifLink : $notifLink) ?>">
+                            <span class="notif-type-icon notif-type-<?= $e($meta[2]) ?>" aria-hidden="true"><i class="bi <?= $e($meta[1]) ?>"></i></span>
+                            <span class="notif-copy">
+                                <strong><?= $e($meta[0]) ?></strong>
+                                <span><?= $e($notifMessage) ?></span>
+                            </span>
+                        </a>
+                        <span class="notif-unread-dot<?= $isRead ? ' is-read' : '' ?>" aria-label="<?= $isRead ? 'Read' : 'Unread' ?>"></span>
+                        <span class="notif-time"><?= $e($notifTime) ?></span>
+                        <?php if ($isRead): ?>
+                            <button type="button" class="notif-mark-read is-read" disabled><i class="bi bi-check-lg" aria-hidden="true"></i> Read</button>
+                        <?php else: ?>
+                            <button type="button" class="notif-mark-read" data-notif-action="read"><i class="bi bi-check-lg" aria-hidden="true"></i> Mark Read</button>
+                        <?php endif; ?>
+                        <button type="button" class="vs-n-more notif-more" data-vs-n-more aria-label="More options" aria-haspopup="true">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+                        </button>
+                        <div class="vs-n-menu notif-more-menu" hidden><button type="button" data-notif-action="delete">Remove this notification</button></div>
+                    </article>
+                <?php endforeach; endif; ?>
             </div>
+            <?php if ($totalNotifications > 0 && $notificationLoadError === ''):
+                $visiblePages = [];
+                for ($pageNumber = 1; $pageNumber <= $notificationPages; $pageNumber++) {
+                    if ($pageNumber <= 3 || $pageNumber === $notificationPages || abs($pageNumber - $notificationPage) <= 1) {
+                        $visiblePages[] = $pageNumber;
+                    }
+                }
+            ?>
+                <footer class="notif-feed-footer">
+                    <span>Showing <?= number_format(($notificationPage - 1) * $notificationsPerPage + 1) ?> to <?= number_format(min($notificationPage * $notificationsPerPage, $totalNotifications)) ?> of <?= number_format($totalNotifications) ?> notifications</span>
+                    <?php if ($notificationPages > 1): ?>
+                        <nav class="notif-pager" aria-label="Notification pages">
+                            <?php if ($notificationPage > 1): ?><a href="<?= $e($notificationPageUrl) ?>?tab=feed&amp;page=<?= $notificationPage - 1 ?>" aria-label="Previous page"><i class="bi bi-chevron-left"></i></a><?php endif; ?>
+                            <?php $previousPage = 0; foreach ($visiblePages as $pageNumber):
+                                if ($previousPage && $pageNumber - $previousPage > 1): ?><span class="notif-pager-gap">...</span><?php endif;
+                                $previousPage = $pageNumber;
+                                if ($pageNumber === $notificationPage): ?><span class="is-current" aria-current="page"><?= $pageNumber ?></span>
+                                <?php else: ?><a href="<?= $e($notificationPageUrl) ?>?tab=feed&amp;page=<?= $pageNumber ?>"><?= $pageNumber ?></a><?php endif;
+                            endforeach; ?>
+                            <?php if ($notificationPage < $notificationPages): ?><a href="<?= $e($notificationPageUrl) ?>?tab=feed&amp;page=<?= $notificationPage + 1 ?>" aria-label="Next page"><i class="bi bi-chevron-right"></i></a><?php endif; ?>
+                        </nav>
+                    <?php endif; ?>
+                </footer>
+            <?php endif; ?>
         </div>
 
     <?php else: ?>
         <!-- Settings Tab -->
-        <form id="ytSettingsForm" method="post">
+        <form id="ytSettingsForm" method="post" action="<?= $e($notificationPageUrl) ?>" data-settings-url="<?= $e($notificationPageUrl) ?>">
             <input type="hidden" name="csrf" value="<?php echo $e($csrf); ?>">
 
             <!-- Desktop notifications section -->
@@ -712,4 +1267,15 @@ vs_page_start('Notifications', 'notifications', $css);
         <div class="yt-status-msg" id="ytStatus" role="status" aria-live="polite"></div>
     <?php endif; ?>
 </div>
+<?php if ($useAdminShell): ?>
+</main>
+<script src="./assets/js/bootstrap.bundle.min.js"></script>
+<script src="./assets/js/main.js"></script>
+<script><?= $js ?></script>
+</div>
+</div>
+</body>
+</html>
+<?php else: ?>
 <?php vs_page_end($js); ?>
+<?php endif; ?>

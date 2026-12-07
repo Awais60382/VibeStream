@@ -149,3 +149,40 @@
     if (!document.hidden) { refresh(); }
   });
 })();
+/* ---------- Keyboard shortcuts ---------- */
+(function () {
+  var map = {
+    'u': 'Users.php', 'U': 'Users.php',
+    'v': 'videos.php', 'V': 'videos.php',
+    's': 'shorts.php', 'S': 'shorts.php',
+    'r': 'reported.php', 'R': 'reported.php',
+    'c': 'categories.php', 'C': 'categories.php',
+  };
+  var toast = null;
+  function showToast(msg) {
+    if (!toast) {
+      toast = document.createElement('div');
+      toast.id = 'vsdKbToast';
+      toast.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:rgba(20,20,28,.95);color:#f5f5f7;border:1px solid rgba(255,42,50,.4);border-radius:10px;padding:7px 18px;font-size:.82rem;z-index:9999;pointer-events:none;opacity:0;transition:opacity .15s';
+      document.body.appendChild(toast);
+    }
+    toast.textContent = msg;
+    toast.style.opacity = '1';
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { toast.style.opacity = '0'; }, 1400);
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) { return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) { return; }
+    var dest = map[e.key];
+    if (dest) {
+      e.preventDefault();
+      showToast('Going to ' + dest.replace('.php', '') + '…');
+      setTimeout(function () { window.location.href = dest; }, 400);
+    }
+    if (e.key === '?') {
+      e.preventDefault();
+      showToast('U=Users  V=Videos  S=Shorts  R=Reports  C=Categories');
+    }
+  });
+})();

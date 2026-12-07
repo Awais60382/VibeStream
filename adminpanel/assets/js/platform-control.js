@@ -1,10 +1,9 @@
 /*
- * Platform Control pop-up (owner only).
- * Any element with data-vs-maint opens a confirmation instead of going straight to the page:
- *   - the "Platform Control" icon in the admin sidebar (every admin page)
- *   - the "Enable Maintenance" / "Open Platform" button on the Platform Control page
- * The pop-up asks first, then sends the request to platform-control.php, which re-checks that
- * the signed-in person is the owner. Ctrl/Cmd/Shift-click still opens the full page.
+ * Platform Control pop-ups (owner only).
+ *  - [data-vs-maint]   the whole platform: the sidebar icon (every admin page) and the Enable/Open button on the page
+ *  - [data-vs-page]    a check box next to one sidebar page (Shorts, Live, Premium ...): puts only that page in maintenance
+ * Every change asks first. The request goes to platform-control.php, which re-checks that the signed-in person
+ * is the owner. Ctrl/Cmd/Shift-click on a link still opens the full page.
  */
 (function () {
   'use strict';
@@ -47,14 +46,16 @@
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 
-  function open(trigger) {
+  /*
+   * cfg: { page: bool, label, file, reopen: bool (it is in maintenance now, so this asks to open it again),
+   *        url, csrf, message }
+   */
+  function open(cfg) {
     if (modal) { return; }
     lastFocus = document.activeElement;
-    var reopen = trigger.getAttribute('data-state') === 'offline';   // platform is closed: this asks to open it again
-    var url = trigger.getAttribute('data-url') || 'platform-control.php';
-    var csrf = trigger.getAttribute('data-csrf') || '';
-    var pageBox = document.getElementById('offline_message');
-    var startText = pageBox ? pageBox.value : (trigger.getAttribute('data-message') || 'This platform is currently offline for maintenance.');
+    var reopen = !!cfg.reopen;
+    var pageBox = !cfg.page ? document.getElementById('offline_message') : null;
+    var startText = pageBox ? pageBox.value : (cfg.message || '');
 
     var back = make('div', 'vpc-modal-back');
     var dlg = make('div', 'vpc-modal' + (reopen ? ' is-open-mode' : ''));
@@ -69,18 +70,32 @@
 
     var big = icon(reopen ? 'bi-play-circle-fill' : 'bi-exclamation-triangle-fill');
     big.className += ' vpc-modal-icon';
-    var title = make('h2', '', reopen ? 'Open the Platform Again?' : 'Enable Maintenance Mode?');
+
+    var titleText, bodyText;
+    if (cfg.page) {
+      titleText = reopen ? 'Open \u201C' + cfg.label + '\u201D Again?' : 'Put \u201C' + cfg.label + '\u201D in Maintenance?';
+      bodyText = reopen
+        ? 'Visitors will be able to use this page again.'
+        : 'Visitors will see an \u201Cunder maintenance\u201D message on this page. The rest of the platform keeps working, and admins can still open the page.';
+      if (!reopen && cfg.file === 'index.php') {
+        bodyText = 'This is the front page. Visitors will see the maintenance message instead of the video feed. The other pages keep working.';
+      }
+    } else {
+      titleText = reopen ? 'Open the Platform Again?' : 'Enable Maintenance Mode?';
+      bodyText = reopen
+        ? 'Visitors will be able to use the platform again and maintenance mode will be turned off.'
+        : 'Are you sure you want to put this platform into maintenance mode? Visitors will not be able to use it until you open it again.';
+    }
+    var title = make('h2', '', titleText);
     title.id = 'vpcModalTitle';
-    var text = make('p', 'vpc-modal-text', reopen
-      ? 'Visitors will be able to use the platform again and maintenance mode will be turned off.'
-      : 'Are you sure you want to put this platform into maintenance mode? Visitors will not be able to use it until you open it again.');
+    var text = make('p', 'vpc-modal-text', bodyText);
 
     dlg.appendChild(x);
     dlg.appendChild(big);
     dlg.appendChild(title);
     dlg.appendChild(text);
 
-    var area = null, count = null;
+    var area = null;
     if (!reopen) {
       var field = make('div', 'vpc-modal-field');
       var label = make('label');
@@ -92,7 +107,7 @@
       area.maxLength = MAX;
       area.rows = 2;
       area.value = startText;
-      count = make('div', 'vpc-modal-count');
+      var count = make('div', 'vpc-modal-count');
       var upd = function () { count.textContent = area.value.length + ' / ' + MAX; };
       area.addEventListener('input', upd);
       upd();
@@ -141,24 +156,29 @@
       setBusy(true);
       note.textContent = '';
       var body = new URLSearchParams();
-      body.set('csrf_token', csrf);
-      body.set('action', reopen ? 'open' : 'close');
+      body.set('csrf_token', cfg.csrf || '');
+      if (cfg.page) {
+        body.set('action', reopen ? 'page_open' : 'page_close');
+        body.set('file', cfg.file || '');
+      } else {
+        body.set('action', reopen ? 'open' : 'close');
+      }
       if (!reopen) { body.set('offline_message', area.value); }
-      fetch(url, {
+      fetch(cfg.url || 'platform-control.php', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'fetch' },
         body: body.toString()
       }).then(function (r) {
-        return r.json().catch(function () { throw new Error('Could not update the platform. Refresh the page and try again.'); });
+        return r.json().catch(function () { throw new Error('Could not save the change. Refresh the page and try again.'); });
       }).then(function (j) {
-        if (!j || !j.ok) { throw new Error((j && j.message) || 'Could not update the platform.'); }
+        if (!j || !j.ok) { throw new Error((j && j.message) || 'Could not save the change.'); }
         show('vpc-modal-done', j.message || 'Done.');
         actions.style.display = 'none';
         window.setTimeout(function () { window.location.reload(); }, 900);
       }).catch(function (err) {
         setBusy(false);
-        show('vpc-modal-error', err && err.message ? err.message : 'Could not update the platform.');
+        show('vpc-modal-error', err && err.message ? err.message : 'Could not save the change.');
       });
     });
 
@@ -166,10 +186,36 @@
   }
 
   document.addEventListener('click', function (e) {
-    var t = e.target && e.target.closest ? e.target.closest('[data-vs-maint]') : null;
+    var target = e.target && e.target.closest ? e.target : null;
+    if (!target) { return; }
+
+    // check box next to a sidebar page: ask first, and only change after "Yes"
+    var box = target.closest('input[data-vs-page]');
+    if (box) {
+      e.preventDefault();                       // the box keeps its old state until the change is saved
+      open({
+        page: true,
+        label: box.getAttribute('data-label') || 'This page',
+        file: box.getAttribute('data-file') || '',
+        reopen: !box.checked,                   // while the click is handled the box already shows the NEW state: unticking asks to open the page again
+        url: box.getAttribute('data-url') || 'platform-control.php',
+        csrf: box.getAttribute('data-csrf') || '',
+        message: box.getAttribute('data-message') || ''
+      });
+      return;
+    }
+
+    // whole platform: sidebar icon and the page button
+    var t = target.closest('[data-vs-maint]');
     if (!t) { return; }
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) { return; }   // let "open in new tab" work
     e.preventDefault();
-    open(t);
+    open({
+      page: false,
+      reopen: t.getAttribute('data-state') === 'offline',
+      url: t.getAttribute('data-url') || 'platform-control.php',
+      csrf: t.getAttribute('data-csrf') || '',
+      message: t.getAttribute('data-message') || 'This platform is currently offline for maintenance.'
+    });
   });
 })();

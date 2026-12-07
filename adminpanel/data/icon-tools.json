@@ -1,0 +1,46 @@
+{
+    "autofix": true,
+    "logo_light": "",
+    "favicon": "",
+    "touch": "",
+    "icon192": "",
+    "icon512": "",
+    "logo_history": [
+        {
+            "id": "916a16b3df75",
+            "path": "uploads/site-branding/d37980659978bb7a4dfbae9b8f031aee.png",
+            "at": "2026-11-27 20:51:27",
+            "by": "",
+            "action": "Original"
+        }
+    ],
+    "changelog": [
+        {
+            "at": "2026-12-02 15:09:59",
+            "who": "VibeStream",
+            "action": "itools_autofix",
+            "target": ""
+        },
+        {
+            "at": "2026-12-02 15:09:24",
+            "who": "VibeStream",
+            "action": "si_icon_hide",
+            "target": "site adminpremium"
+        },
+        {
+            "at": "2026-12-02 15:09:14",
+            "who": "VibeStream",
+            "action": "si_icon_show",
+            "target": "site adminpremium"
+        },
+        {
+            "at": "2026-11-27 20:51:45",
+            "who": "VibeStream",
+            "action": "acsb_move_item",
+            "target": "iac999566b393"
+        }
+    ],
+    "seasons": [],
+    "season_active": "",
+    "season_base": ""
+}

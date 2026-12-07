@@ -70,6 +70,18 @@ function vs_pay_ensure(PDO $pdo): void
         }
     } catch (Throwable $ex) {
     }
+    $pdo->exec('CREATE TABLE IF NOT EXISTS admin_pay_payout_requests (
+        month CHAR(7) NOT NULL,
+        username VARCHAR(100) NOT NULL,
+        amount DECIMAL(12,2) NOT NULL,
+        status VARCHAR(12) NOT NULL DEFAULT \'pending\',
+        requested_at DATETIME NOT NULL,
+        reviewed_at DATETIME NULL,
+        reviewed_by VARCHAR(100) NOT NULL DEFAULT \'\',
+        review_note VARCHAR(200) NOT NULL DEFAULT \'\',
+        PRIMARY KEY (month, username),
+        KEY idx_status_requested (status, requested_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
     $pdo->exec('CREATE TABLE IF NOT EXISTS admin_pay_adjust (
         id INT AUTO_INCREMENT PRIMARY KEY,
         month CHAR(7) NOT NULL,

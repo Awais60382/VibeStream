@@ -1893,12 +1893,148 @@ require_once __DIR__ . '/header.php';
     .msg-contact { padding-top: 14px; padding-bottom: 14px; }
   }
   @media (prefers-reduced-motion: reduce) { .msg-shell * { animation: none !important; transition: none !important; } }
+
+  .msg-page {
+    --admin-primary: #ff2630;
+    --admin-primary-dark: #d20d18;
+    --admin-bg: #090707;
+    --admin-surface: #0e0b0b;
+    --admin-border: rgba(255, 255, 255, .11);
+    --admin-text: #f7f1f1;
+    --admin-muted: #aaa0a0;
+    --admin-ring: 0 0 0 .2rem rgba(255, 38, 48, .2);
+    color: var(--admin-text);
+  }
+  .msg-page-head { display:flex; align-items:center; justify-content:space-between; gap:18px; margin:0 0 16px; }
+  .msg-page-title { display:flex; align-items:center; gap:20px; min-width:0; }
+  .msg-hero-icon {
+    width:88px; height:82px; flex:none; display:grid; place-items:center; border-radius:15px;
+    background:linear-gradient(145deg,#30090c,#170607); color:#ff2630; font-size:3.3rem;
+    box-shadow:inset 0 0 22px rgba(255,30,40,.12),0 0 24px rgba(255,20,30,.08);
+  }
+  .msg-page h1 { margin:0; font-size:2.35rem; line-height:1.1; letter-spacing:-.04em; }
+  .msg-page h1 span { color:#ff2630; }
+  .msg-page .msg-sub { margin:5px 0 0; color:#d0c7c7; font-size:1rem; }
+  .msg-new-message {
+    flex:none; display:inline-flex; align-items:center; justify-content:center; gap:10px; min-height:42px;
+    padding:0 17px; border:1px solid #ff2630; border-radius:10px; background:rgba(255,30,40,.04);
+    color:#f1b6b8; font:inherit; font-size:.92rem; font-weight:600; cursor:pointer; transition:background .15s,color .15s,box-shadow .15s;
+  }
+  .msg-new-message i { color:#ff5960; }
+  .msg-new-message:hover { background:#e20d19; color:#fff; box-shadow:0 0 18px rgba(255,30,40,.2); }
+  .msg-new-message:hover i { color:#fff; }
+  .msg-shell {
+    grid-template-columns:minmax(300px,.64fr) minmax(0,1fr); gap:8px;
+    height:calc(100vh - 260px); height:calc(100dvh - 260px); min-height:430px;
+  }
+  .msg-page .msg-side, .msg-page .msg-main {
+    border:1px solid rgba(255,38,48,.58); border-radius:12px;
+    background:radial-gradient(500px 220px at 100% 0,rgba(255,20,30,.035),transparent 65%),#0a0808;
+    box-shadow:0 12px 30px rgba(0,0,0,.2),0 0 16px -10px rgba(255,25,35,.3);
+  }
+  .msg-search { padding:10px 12px 8px; border-bottom:0; }
+  .msg-search input { min-height:38px; border-radius:9px; background:#0b0909; border-color:rgba(255,255,255,.13); }
+  .msg-search input:focus { border-color:#ff2630; box-shadow:0 0 0 .18rem rgba(255,38,48,.15); }
+  .msg-alert-btn { border-color:rgba(255,38,48,.35); color:#f0dada; }
+  .msg-alert-btn:hover { background:rgba(255,38,48,.12); }
+  .msg-filter-tabs { display:grid; grid-template-columns:1.2fr 1fr; gap:8px; padding:2px 10px 10px; }
+  .msg-filter-tab {
+    display:flex; align-items:center; justify-content:center; gap:7px; min-width:0; min-height:39px;
+    padding:0 8px; border:1px solid transparent; border-radius:10px; background:#141111; color:#d8cece;
+    font:inherit; font-size:.84rem; font-weight:500; cursor:pointer; white-space:nowrap;
+  }
+  .msg-filter-tab.active { border-color:rgba(255,38,48,.55); background:linear-gradient(110deg,#ed101c,#ad0710); color:#fff; }
+  .msg-filter-tab > span { min-width:19px; padding:1px 5px; border-radius:999px; background:rgba(255,255,255,.13); font-size:.72rem; text-align:center; }
+  .msg-side-title { padding:11px 14px 5px; color:#b6a8a8; font-size:.72rem; letter-spacing:.08em; text-transform:uppercase; }
+  .msg-new { padding:5px 10px; border-radius:8px; background:transparent; color:#ff5b62; font-size:.72rem; }
+  .msg-new:hover { background:#d20d18; color:#fff; }
+  .msg-contact { min-height:78px; padding:10px 14px; border-bottom:1px solid rgba(255,255,255,.08); }
+  .msg-contact:hover { background:rgba(255,38,48,.08); }
+  .msg-contact.active { background:linear-gradient(100deg,rgba(226,13,25,.58),rgba(154,8,16,.22)); box-shadow:inset 3px 0 #ff2630; }
+  .msg-contact-name { gap:8px; }
+  .msg-contact-time { align-self:flex-start; font-size:.72rem; color:#c1b6b6; }
+  .msg-contact.has-unread .msg-contact-time { color:#ff5b62; }
+  .msg-contact-preview { font-size:.83rem; }
+  .msg-unread { min-width:21px; padding:2px 6px; background:#f41420; }
+  .msg-avwrap > img { width:52px !important; height:52px !important; border:0 !important; object-fit:cover; }
+  .msg-gavatar { background:linear-gradient(145deg,#ff303a,#b50912); }
+  .msg-main-head { min-height:106px; padding:14px 17px; border-bottom-color:rgba(255,255,255,.13); }
+  .msg-main-head > img { width:68px !important; height:68px !important; flex:0 0 68px; object-fit:cover; }
+  .msg-main-head .msg-gavatar.sm { width:68px; height:68px; flex:0 0 68px; font-size:1.8rem; }
+  .msg-head-copy { font-size:1.2rem; }
+  .msg-head-sub { margin-top:3px; color:#b6aaaa; font-size:.84rem; }
+  .msg-head-actions .msg-hbtn { border-color:rgba(255,38,48,.24); color:#f4dede; }
+  .msg-head-actions .msg-hbtn:hover, .msg-head-actions .msg-hbtn.on { background:rgba(255,38,48,.14); border-color:#ff2630; color:#ff5b62; }
+  .msg-small-btn { border-color:rgba(255,38,48,.55); color:#ffc1c3; }
+  .msg-small-btn:hover { background:rgba(255,38,48,.14); }
+  .msg-small-btn.danger { color:#ff5960; }
+  .msg-thread { padding:16px 18px 20px; background:#080707; }
+  .msg-day span { background:#1b1717; color:#d0c4c4; }
+  .msg-bubble.them { border-color:rgba(255,255,255,.06); background:#1b1818; color:#f4eeee; }
+  .msg-bubble.me { background:linear-gradient(135deg,#ed101c,#b90812); color:#fff; }
+  .msg-form { gap:8px; padding:12px 16px 8px; border-top-color:rgba(255,255,255,.12); }
+  .msg-form textarea { min-height:56px; border-radius:12px; background:#0b0909; }
+  .msg-round.ghost { border:1px solid transparent; }
+  .msg-round.ghost:hover { border-color:rgba(255,38,48,.32); background:rgba(255,38,48,.1); color:#ff6a70; }
+  .msg-round.send { width:108px; height:56px; gap:8px; border-radius:12px; background:#ed101c; }
+  .msg-round.send::after { content:"Send"; font-size:.9rem; font-weight:700; }
+  .msg-round.send:hover:not(:disabled) { background:#c90b15; }
+  .msg-hint { padding-bottom:9px; color:#8f8585; }
+  .msg-placeholder { color:#b6aaaa; }
+
+  html[data-theme="light"] .msg-page {
+    --admin-bg:#f5f2f2; --admin-surface:#fff; --admin-border:rgba(80,30,30,.14);
+    --admin-text:#281d1d; --admin-muted:#746565;
+  }
+  html[data-theme="light"] .msg-hero-icon { background:linear-gradient(145deg,#fff0f0,#f8dddd); }
+  html[data-theme="light"] .msg-page .msg-side,
+  html[data-theme="light"] .msg-page .msg-main { background:#fff; }
+  html[data-theme="light"] .msg-page .msg-sub { color:#685858; }
+  html[data-theme="light"] .msg-search input,
+  html[data-theme="light"] .msg-form textarea { background:#fff; }
+  html[data-theme="light"] .msg-filter-tab { background:#f4eeee; color:#463535; }
+  html[data-theme="light"] .msg-filter-tab.active { background:linear-gradient(110deg,#ed101c,#ad0710); color:#fff; }
+  html[data-theme="light"] .msg-contact { border-bottom-color:rgba(80,30,30,.1); }
+  html[data-theme="light"] .msg-contact-time,
+  html[data-theme="light"] .msg-head-sub { color:#756565; }
+  html[data-theme="light"] .msg-thread { background:#faf7f7; }
+  html[data-theme="light"] .msg-bubble.them { background:#f0ebeb; color:#281d1d; }
+
+  @media (max-width: 860px) {
+    .msg-page-head { gap:10px; }
+    .msg-page-title { gap:12px; }
+    .msg-hero-icon { width:62px; height:62px; font-size:2.35rem; }
+    .msg-page h1 { font-size:1.8rem; }
+    .msg-page .msg-sub { font-size:.85rem; }
+    .msg-shell { grid-template-columns:1fr; height:calc(100vh - 240px); height:calc(100dvh - 240px); min-height:360px; }
+  }
+  @media (max-width: 560px) {
+    .msg-page-head { align-items:flex-start; flex-direction:column; }
+    .msg-new-message { align-self:flex-end; min-height:38px; }
+    .msg-shell { height:calc(100vh - 270px); height:calc(100dvh - 270px); min-height:320px; }
+    .msg-filter-tab { font-size:.76rem; gap:4px; }
+    .msg-contact { padding-right:10px; padding-left:10px; }
+    .msg-page h1 { font-size:1.5rem; }
+    .msg-main-head { gap:8px; }
+    .msg-main-head > img, .msg-main-head .msg-gavatar.sm { width:48px !important; height:48px !important; flex-basis:48px; }
+    .msg-head-actions { width:100%; justify-content:flex-end; }
+    .msg-round.send { width:58px; }
+    .msg-round.send::after { content:""; }
+  }
 </style>
 
 <main class="admin-content p-3 p-lg-4">
   <div class="msg-page">
-    <h1>Messages</h1>
-    <p class="msg-sub">Send private messages to the other admins, or start a group chat with several of them.</p>
+    <header class="msg-page-head">
+      <div class="msg-page-title">
+        <span class="msg-hero-icon" aria-hidden="true"><i class="bi bi-chat-dots-fill"></i></span>
+        <div>
+          <h1>Mes<span>sages</span></h1>
+          <p class="msg-sub">Send private messages to other admins and manage group chats.</p>
+        </div>
+      </div>
+      <button type="button" class="msg-new-message" id="msgNewMessage"><i class="bi bi-send-fill" aria-hidden="true"></i> New Message</button>
+    </header>
 
     <?php if ($errorMsg !== ''): ?>
       <div class="alert alert-danger" role="alert"><?php echo vs_msg_h($errorMsg); ?></div>
@@ -1914,6 +2050,10 @@ require_once __DIR__ . '/header.php';
           <div class="msg-search">
             <input type="search" id="msgSearch" placeholder="Search chats" autocomplete="off" aria-label="Search chats">
             <button type="button" class="msg-alert-btn" id="msgAlertBtn" title="Sound and desktop alerts for new messages" aria-label="Toggle alerts"><i class="bi bi-bell" aria-hidden="true"></i></button>
+          </div>
+          <div class="msg-filter-tabs" role="group" aria-label="Filter conversations">
+            <button type="button" class="msg-filter-tab active" data-msg-filter="all" aria-pressed="true"><i class="bi bi-envelope-fill" aria-hidden="true"></i> All Messages <span id="msgAllCount">0</span></button>
+            <button type="button" class="msg-filter-tab" data-msg-filter="unread" aria-pressed="false"><i class="bi bi-chat-left-dots-fill" aria-hidden="true"></i> Unread <span id="msgUnreadCount">0</span></button>
           </div>
           <div class="msg-contacts">
             <div class="msg-side-title">
@@ -2095,6 +2235,7 @@ require_once __DIR__ . '/header.php';
     var body = $('msgBody');
     var toast = $('msgToast');
     var search = $('msgSearch');
+    var newMessageBtn = $('msgNewMessage');
     var groupList = $('msgGroupList');
     var adminList = $('msgAdminList');
     var alertBtn = $('msgAlertBtn');
@@ -2261,14 +2402,48 @@ require_once __DIR__ . '/header.php';
     window.addEventListener('storage', applyDrafts);
 
     /* ---------- chat list: search + live refresh ---------- */
+    var messageFilter = 'all';
+    var filterTabs = document.querySelectorAll('[data-msg-filter]');
     function applyFilter() {
       var q = search ? search.value.trim().toLowerCase() : '';
       var items = document.querySelectorAll('#msgGroupList .msg-contact, #msgAdminList .msg-contact');
+      var unreadCount = 0;
       for (var i = 0; i < items.length; i++) {
-        items[i].hidden = q !== '' && (items[i].getAttribute('data-name') || '').indexOf(q) === -1;
+        var unread = items[i].classList.contains('has-unread');
+        if (unread) unreadCount++;
+        var matchesSearch = q === '' || (items[i].getAttribute('data-name') || '').indexOf(q) !== -1;
+        items[i].hidden = !matchesSearch || (messageFilter === 'unread' && !unread);
       }
+      var allCount = $('msgAllCount');
+      var unreadBadge = $('msgUnreadCount');
+      if (allCount) allCount.textContent = String(items.length);
+      if (unreadBadge) unreadBadge.textContent = String(unreadCount);
     }
     if (search) search.addEventListener('input', applyFilter);
+    Array.prototype.forEach.call(filterTabs, function (tab) {
+      tab.addEventListener('click', function () {
+        messageFilter = tab.getAttribute('data-msg-filter') === 'unread' ? 'unread' : 'all';
+        Array.prototype.forEach.call(filterTabs, function (item) {
+          var selected = item === tab;
+          item.classList.toggle('active', selected);
+          item.setAttribute('aria-pressed', String(selected));
+        });
+        applyFilter();
+      });
+    });
+    if (newMessageBtn && search) {
+      newMessageBtn.addEventListener('click', function () {
+        search.value = '';
+        if (messageFilter !== 'all') {
+          var allTab = document.querySelector('[data-msg-filter="all"]');
+          if (allTab) allTab.click();
+        } else {
+          applyFilter();
+        }
+        search.focus();
+      });
+    }
+    applyFilter();
 
     var lastGroups = null, lastAdmins = null, prevUnread = null;
     function refreshSidebar() {

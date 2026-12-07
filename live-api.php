@@ -31,13 +31,23 @@ function vs_live_require_csrf(): void
     }
 }
 
+// Adds the stream category column once, if the table does not have it yet.
+function vs_live_ensure_category(PDO $pdo): void
+{
+    $has = $pdo->query("SHOW COLUMNS FROM live_streams LIKE 'category'")->fetch();
+    if (!$has) {
+        $pdo->exec("ALTER TABLE live_streams ADD COLUMN category VARCHAR(60) NOT NULL DEFAULT ''");
+    }
+}
+
 try {
     vs_live_ensure($pdo);
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    vs_live_ensure_category($pdo);
 
     if ($action === 'list') {
         $rows = $pdo->query(
-            "SELECT id, username, title, description, stream_url, thumbnail_url, status, scheduled_at,
+            "SELECT id, username, title, description, stream_url, thumbnail_url, category, status, scheduled_at,
                     started_at, viewer_count
              FROM live_streams
              WHERE status IN ('live', 'scheduled')
@@ -150,7 +160,7 @@ try {
         }
         $details = vs_yt_video_details($videoId, 60);
         if (!$details) {
-            throw new RuntimeException('Could not load that video from YouTube. Check the link, the API key and your server internet access.');
+            throw new RuntimeException(function_exists('vs_yt_error') && vs_yt_error() !== '' ? vs_yt_error() : 'Could not load that video from YouTube. Check the link, the API key and your server internet access.');
         }
         echo json_encode(['ok' => true, 'video' => $details]);
         exit;
@@ -161,6 +171,7 @@ try {
         $id = (int)($_POST['id'] ?? 0);
         $title = mb_substr(trim((string)($_POST['title'] ?? '')), 0, 160);
         $description = mb_substr(trim((string)($_POST['description'] ?? '')), 0, 1000);
+        $category = mb_substr(trim((string)($_POST['category'] ?? '')), 0, 60);
         $streamUrl = trim((string)($_POST['stream_url'] ?? ''));
         $thumbnailUrl = trim((string)($_POST['thumbnail_url'] ?? ''));
         if ($title === '') {
@@ -182,14 +193,14 @@ try {
             }
             $pdo->prepare(
                 'UPDATE live_streams
-                 SET title = ?, description = ?, stream_url = ?, thumbnail_url = ?, scheduled_at = ?, status = CASE WHEN status IN ("live", "ended") THEN status ELSE "scheduled" END
+                 SET title = ?, description = ?, stream_url = ?, thumbnail_url = ?, category = ?, scheduled_at = ?, status = CASE WHEN status IN ("live", "ended") THEN status ELSE "scheduled" END
                  WHERE id = ?'
-            )->execute([$title, $description, $streamUrl, $thumbnailUrl, $scheduledAt, $id]);
+            )->execute([$title, $description, $streamUrl, $thumbnailUrl, $category, $scheduledAt, $id]);
         } else {
             $pdo->prepare(
-                'INSERT INTO live_streams (username, title, description, stream_url, thumbnail_url, status, scheduled_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)'
-            )->execute([$username, $title, $description, $streamUrl, $thumbnailUrl, $scheduledAt ? 'scheduled' : 'offline', $scheduledAt]);
+                'INSERT INTO live_streams (username, title, description, stream_url, thumbnail_url, category, status, scheduled_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            )->execute([$username, $title, $description, $streamUrl, $thumbnailUrl, $category, $scheduledAt ? 'scheduled' : 'offline', $scheduledAt]);
             $id = (int)$pdo->lastInsertId();
         }
         echo json_encode(['ok' => true, 'id' => $id]);

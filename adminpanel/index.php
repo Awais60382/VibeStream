@@ -106,6 +106,9 @@ html body #vsdPage .vsd-card.vsd-hello{background:transparent!important;border:0
 html body #vsdPage .vsd-card:hover{border-color:var(--nx-cyan);box-shadow:0 0 26px -4px rgba(var(--nx-cyan-rgb),.55),0 0 50px -16px rgba(var(--nx-violet-rgb),.55)}
 html body #vsdPage .vsd-hello h1{text-shadow:0 0 18px rgba(var(--nx-violet-rgb),.7)}
 html body #vsdPage #vsHelloExtra{margin:4px 0 0;color:var(--nx-muted);font-size:.84rem}
+html body #vsdPage #vsHelloMotivation{margin:3px 0 0;color:var(--nx-cyan-ink);font-weight:600;font-size:.9rem}
+html body #vsdPage .vsd-today{font-size:.75rem;color:var(--nx-green);font-weight:600;margin-top:2px}
+html body #vsdPage .vsd-spark{display:block;color:var(--nx-cyan);margin-top:4px;opacity:.7}
 html body #vsdPage #vsHelloMotiv{margin:6px 0 0;font-size:.82rem;color:var(--nx-green)}
 html body #vsdPage .vsd-today-badge{display:inline-flex;align-items:center;gap:4px;margin-top:5px;padding:2px 9px;border-radius:999px;background:rgba(var(--nx-green-rgb),.15);color:var(--nx-green);font-size:.72rem;font-weight:700}
 html body #vsdPage .vsd-sparkline{display:block;margin-top:6px;width:100%;height:22px;overflow:visible}
@@ -194,6 +197,7 @@ html body #vsdPage .dropdown-divider{border-top-color:rgba(var(--nx-violet-rgb),
               <h1><span id="vsHelloText"><?php echo vs_e($vsdGreet); ?></span>, <?php echo vs_e($vsdName); ?><span id="vsHelloMark"><?php echo $vsdGreetingQuestion ? '?' : ''; ?></span> <i class="bi bi-crown-fill" aria-hidden="true"></i></h1>
               <p id="vsHelloMsg"><?php echo vs_e($vsdGreetingMessage); ?></p>
               <p id="vsHelloExtra"></p>
+              <p id="vsHelloMotivation"><?php echo vs_e($vsdMotivation ?? ''); ?></p>
               <span id="vsdGreet" hidden></span>
             </div>
             <div class="vsd-hello-right">
@@ -265,11 +269,11 @@ html body #vsdPage .dropdown-divider{border-top-color:rgba(var(--nx-violet-rgb),
                 return (int)$n >= 10000 ? $vsdShort((int)$n) : number_format((int)$n);
             };
             $vsdCards = [
-                ['label' => $cardUsers !== null ? 'Total Users' : 'Total Uploaders', 'val' => $cardPeopleValue, 'tone' => 't-purple', 'icon' => 'bi-people-fill', 'trend' => $cardUsers !== null ? $vsdTrend($trend['users']) : null],
-                ['label' => 'Total Videos',   'val' => (int)$uploaderStats['totals']['videos'], 'tone' => 't-red',    'icon' => 'bi-play-fill',             'trend' => $vsdTrend($trend['videos'])],
-                ['label' => 'Total Shorts',   'val' => (int)$uploaderStats['totals']['shorts'], 'tone' => 't-green',  'icon' => 'bi-lightning-charge-fill', 'trend' => $vsdTrend($trend['shorts'])],
-                ['label' => 'Total Views',    'val' => (int)$uploaderStats['totals']['views'],  'tone' => 't-violet', 'icon' => 'bi-eye-fill',              'trend' => null],
-                ['label' => 'Total Comments', 'val' => $vsdComments,                            'tone' => 't-blue',   'icon' => 'bi-chat-dots-fill',        'trend' => $vsdCommentsTrend !== null ? $vsdTrend($vsdCommentsTrend) : null],
+                ['label' => $cardUsers !== null ? 'Total Users' : 'Total Uploaders', 'val' => $cardPeopleValue, 'tone' => 't-purple', 'icon' => 'bi-people-fill', 'trend' => $cardUsers !== null ? $vsdTrend($trend['users']) : null, 'today' => $vsdSignupsToday ?? null, 'spark' => $vsdSparklines['users'] ?? []],
+                ['label' => 'Total Videos',   'val' => (int)$uploaderStats['totals']['videos'], 'tone' => 't-red',    'icon' => 'bi-play-fill',             'trend' => $vsdTrend($trend['videos']), 'today' => null, 'spark' => $vsdSparklines['videos'] ?? []],
+                ['label' => 'Total Shorts',   'val' => (int)$uploaderStats['totals']['shorts'], 'tone' => 't-green',  'icon' => 'bi-lightning-charge-fill', 'trend' => $vsdTrend($trend['shorts']), 'today' => null, 'spark' => $vsdSparklines['shorts'] ?? []],
+                ['label' => 'Total Views',    'val' => (int)$uploaderStats['totals']['views'],  'tone' => 't-violet', 'icon' => 'bi-eye-fill',              'trend' => null, 'today' => null, 'spark' => $vsdSparklines['views'] ?? []],
+                ['label' => 'Total Comments', 'val' => $vsdComments,                            'tone' => 't-blue',   'icon' => 'bi-chat-dots-fill',        'trend' => $vsdCommentsTrend !== null ? $vsdTrend($vsdCommentsTrend) : null, 'today' => null, 'spark' => []],
             ];
           ?>
           <section class="vsd-stats mt-3" aria-label="Dashboard metrics">
@@ -284,6 +288,12 @@ html body #vsdPage .dropdown-divider{border-top-color:rgba(var(--nx-violet-rgb),
                 <?php else: ?>
                   <div class="vsd-trend flat">all time</div>
                   <small>total so far</small>
+                <?php endif; ?>
+                <?php if (!empty($vc2['today'])): ?>
+                  <div class="vsd-today">+<?php echo (int)$vc2['today']; ?> today</div>
+                <?php endif; ?>
+                <?php if (!empty($vc2['spark'])): $sp = array_values($vc2['spark']); $mx = max(1, max($sp)); $n = count($sp); $pts = []; for ($si = 0; $si < $n; $si++) { $pts[] = round($si / max(1,$n-1) * 40, 1) . ',' . round(20 - ($sp[$si]/$mx)*18, 1); } ?>
+                  <svg class="vsd-spark" viewBox="0 0 40 20" aria-hidden="true" width="40" height="20"><polyline points="<?php echo implode(' ', $pts); ?>" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <?php endif; ?>
               </article>
             <?php endforeach; ?>
@@ -459,6 +469,7 @@ html body #vsdPage .dropdown-divider{border-top-color:rgba(var(--nx-violet-rgb),
                 </section>
               </div>
               </div>
+              <?php require __DIR__ . '/dashboard-widgets.php'; ?>
             </div>
 
             <!-- RIGHT column -->
@@ -550,7 +561,7 @@ html body #vsdPage .dropdown-divider{border-top-color:rgba(var(--nx-violet-rgb),
   <script src="./assets/js/bootstrap.bundle.min.js"></script>
   <script src="./assets/js/main.js"></script>
   <script src="../video-thumbnails.js?v=<?php echo (int)@filemtime(__DIR__ . '/../video-thumbnails.js'); ?>" defer></script>
-  <script src="./assets/js/vs-dashboard.js?v=3"></script>
+  <script src="./assets/js/vs-dashboard.js?v=4"></script>
   <script>
   (function () {
     var G = <?php echo json_encode($vsdG, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES); ?>;

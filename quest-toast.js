@@ -1,5 +1,5 @@
 /* VibeStream daily quests: "+N points" pop-up and Shorts watch tracking.
-   Add before </body> on watch.php and shorts.php:   <script src="quest-toast.js?v=1"></script>
+   Add before </body> on watch.php and shorts.php:   <script src="quest-toast.js?v=2"></script>
    Server replies from watch.php / shorts.php carry {"quest_points": N}; this shows the pop-up for them. */
 (function () {
   'use strict';
@@ -59,7 +59,7 @@
   }
 
   // Shorts: count a "watch" once the short has really been playing for 8 seconds.
-  if (/shorts\.php$/i.test(location.pathname)) {
+  if (/(^|\/)shorts(\.php)?\/?$/i.test(location.pathname) || document.getElementById('shortVideo') || document.getElementById('ytFrame')) {
     var playing = false, seconds = 0, sent = false;
     var video = document.getElementById('shortVideo');
     var frame = document.getElementById('ytFrame');
@@ -68,6 +68,8 @@
       ['pause', 'ended', 'waiting'].forEach(function (name) {
         video.addEventListener(name, function () { playing = false; });
       });
+      // The short may already be playing before this script loads, so the 'playing' event was missed.
+      if (!video.paused && !video.ended && video.readyState > 2) playing = true;
     }
     if (frame) {
       window.addEventListener('message', function (e) {

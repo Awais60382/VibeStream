@@ -19,10 +19,11 @@
   }
 
   window.addEventListener('beforeunload', show);
+  window.addEventListener('DOMContentLoaded', hide, { once: true });
   window.addEventListener('load', hide, { once: true });
   window.addEventListener('pageshow', hide);
 
-  if (document.readyState === 'complete') {
+  if (document.readyState !== 'loading') {
     hide();
   }
 })();

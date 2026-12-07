@@ -20,6 +20,14 @@ $liveCsrf = $_SESSION['live_csrf'];
 
 try {
     vs_live_ensure($pdo);
+    $hasCat = false;
+    try {
+        $hasCat = (bool)$pdo->query("SHOW COLUMNS FROM live_streams LIKE 'category'")->fetch();
+        if (!$hasCat) {
+            $pdo->exec("ALTER TABLE live_streams ADD COLUMN category VARCHAR(60) NOT NULL DEFAULT ''");
+            $hasCat = true;
+        }
+    } catch (Throwable $e) {}
     if ($streamId > 0) {
         $stmt = $pdo->prepare('SELECT * FROM live_streams WHERE id = ? LIMIT 1');
         $stmt->execute([$streamId]);
@@ -37,52 +45,33 @@ try {
         $activeStream = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }
     $streams = $pdo->query(
-        "SELECT id, username, title, description, thumbnail_url, status, scheduled_at, started_at, viewer_count
+        "SELECT id, username, title, description, thumbnail_url, status, scheduled_at, started_at, viewer_count" . ($hasCat ? ', category' : '') . "
          FROM live_streams WHERE status IN ('live', 'scheduled') ORDER BY status = 'live' DESC, started_at DESC, scheduled_at ASC LIMIT 50"
     )->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $error) {
+    $hasCat = $hasCat ?? false;
     $activeStream = null;
     $streams = [];
     error_log('live.php: ' . $error->getMessage());
 }
 
-function vs_live_youtube_id(string $url): string
-{
-    if (!preg_match('#(?:youtu\.be/|youtube\.com/(?:watch\?v=|shorts/|embed/|live/))([A-Za-z0-9_-]{11})#i', $url, $matches)) {
-        return '';
-    }
+function vs_live_youtube_id(string $url): string {
+    if (!preg_match('#(?:youtu\.be/|youtube\.com/(?:watch\?v=|shorts/|embed/|live/))([A-Za-z0-9_-]{11})#i', $url, $matches)) return '';
     return $matches[1];
 }
-
-function vs_live_embed_url(string $url, bool $autoplay = true): string
-{
+function vs_live_embed_url(string $url, bool $autoplay = true): string {
     $youtubeId = vs_live_youtube_id($url);
-    if ($youtubeId !== '') {
-        return 'https://www.youtube-nocookie.com/embed/' . rawurlencode($youtubeId)
-            . ($autoplay ? '?autoplay=1&mute=1&rel=0' : '?rel=0');
-    }
+    if ($youtubeId !== '') return 'https://www.youtube-nocookie.com/embed/' . rawurlencode($youtubeId) . ($autoplay ? '?autoplay=1&mute=1&rel=0' : '?rel=0');
     return $url;
 }
-
-$activeStreamUrl = $activeStream ? trim((string)$activeStream['stream_url']) : '';
-$activeThumbnailUrl = $activeStream ? trim((string)$activeStream['thumbnail_url']) : '';
-$activeYoutubeId = $activeThumbnailUrl !== '' ? vs_live_youtube_id($activeThumbnailUrl) : '';
-$activePlayableUrl = $activeStreamUrl !== '' ? $activeStreamUrl : ($activeYoutubeId !== '' ? $activeThumbnailUrl : '');
-
-function vs_live_duration(?string $from, ?string $to): string
-{
-    $a = $from ? strtotime($from) : false;
-    $b = $to ? strtotime($to) : false;
+function vs_live_duration(?string $from, ?string $to): string {
+    $a = $from ? strtotime($from) : false; $b = $to ? strtotime($to) : false;
     if (!$a || !$b || $b < $a) return '';
-    $d = $b - $a;
-    $h = (int)floor($d / 3600);
-    $m = (int)floor(($d % 3600) / 60);
-    if ($h > 0) return $h . 'h ' . $m . 'm';
+    $d = $b - $a; $h2 = (int)floor($d / 3600); $m = (int)floor(($d % 3600) / 60);
+    if ($h2 > 0) return $h2 . 'h ' . $m . 'm';
     return $m > 0 ? $m . 'm' : 'under a minute';
 }
-
-function vs_live_ago(?string $when): string
-{
+function vs_live_ago(?string $when): string {
     $ts = $when ? strtotime($when) : false;
     if (!$ts) return '';
     $d = max(0, time() - $ts);
@@ -92,9 +81,12 @@ function vs_live_ago(?string $when): string
     return floor($d / 86400) . 'd ago';
 }
 
+$activeStreamUrl = $activeStream ? trim((string)$activeStream['stream_url']) : '';
+$activeThumbnailUrl = $activeStream ? trim((string)$activeStream['thumbnail_url']) : '';
+$activeYoutubeId = $activeThumbnailUrl !== '' ? vs_live_youtube_id($activeThumbnailUrl) : '';
+$activePlayableUrl = $activeStreamUrl !== '' ? $activeStreamUrl : ($activeYoutubeId !== '' ? $activeThumbnailUrl : '');
 $isLive = $activeStream && $activeStream['status'] === 'live';
 $isEnded = $activeStream && $activeStream['status'] === 'ended';
-// The creator form only edits a stream that has not ended; after ending it is blank, ready for a new stream.
 $isMine = $activeStream && !$isEnded && $username !== '' && strcasecmp((string)$activeStream['username'], $username) === 0;
 $chatOn = $username !== '' && $isLive;
 $ytThumb = '';
@@ -106,450 +98,395 @@ $desc = $activeStream ? trim((string)$activeStream['description']) : '';
 $descLong = mb_strlen($desc) > 130 || substr_count($desc, "\n") > 1;
 $creatorName = $activeStream ? (string)$activeStream['username'] : '';
 $initial = $creatorName !== '' ? mb_strtoupper(mb_substr($creatorName, 0, 1)) : 'L';
-
-// Creator profile picture, resolved by the site's own avatar.php (uploads/avatars, then the users table).
 $creatorAvatar = '';
 if ($creatorName !== '') {
     try {
-        if (!function_exists('avatar_url') && is_file(__DIR__ . '/avatar.php')) {
-            require_once __DIR__ . '/avatar.php';
-        }
-        if (function_exists('avatar_url')) {
-            $creatorAvatar = trim((string)avatar_url($creatorName));
-        }
-    } catch (Throwable $avatarError) {
-        error_log('live.php avatar: ' . $avatarError->getMessage());
-    }
+        if (!function_exists('avatar_url') && is_file(__DIR__ . '/avatar.php')) require_once __DIR__ . '/avatar.php';
+        if (function_exists('avatar_url')) $creatorAvatar = trim((string)avatar_url($creatorName));
+    } catch (Throwable $avatarError) { error_log('live.php avatar: ' . $avatarError->getMessage()); }
 }
-
-// VIP / Premium badge helpers (from vip-badge.php); empty strings when the file is missing or the member is not VIP.
 $dbRef = $pdo ?? null;
 $vipBadge = static function (string $name, int $size = 16) use ($dbRef): string {
     return ($name !== '' && function_exists('vs_vip_badge')) ? vs_vip_badge($name, $dbRef, $size) : '';
 };
-$ringOpen = ($creatorName !== '' && function_exists('vs_vip_ring_open')) ? vs_vip_ring_open($creatorName, $dbRef, 62) : '';
+$ringOpen  = ($creatorName !== '' && function_exists('vs_vip_ring_open'))  ? vs_vip_ring_open($creatorName,  $dbRef, 62) : '';
 $ringClose = ($creatorName !== '' && function_exists('vs_vip_ring_close')) ? vs_vip_ring_close($creatorName, $dbRef) : '';
-
-// Live numbers from YouTube when the stream is a YouTube link (server-side, cached ~45s).
 $ytId = $activeStream ? vs_live_youtube_id($activePlayableUrl !== '' ? $activePlayableUrl : $activeThumbnailUrl) : '';
 $yt = $ytId !== '' ? vs_yt_video_details($ytId) : null;
 $ytViewers = $yt && $yt['concurrent_viewers'] !== null ? (int)$yt['concurrent_viewers'] : null;
 
+// ---- Categories: defaults + site categories table (if any) + categories used by streams ----
+$catNames = ['Music', 'Gaming', 'Movies', 'Comedy', 'Sports', 'News', 'Fashion', 'Education', 'Anime', 'Technology', 'Cooking', 'Travel', 'Entertainment'];
+try {
+    foreach ($pdo->query("SELECT name FROM categories ORDER BY name ASC")->fetchAll(PDO::FETCH_COLUMN) as $n) {
+        $n = trim((string)$n); if ($n !== '') $catNames[] = $n;
+    }
+} catch (Throwable $e) {}
+foreach ($streams as $st) { $n = trim((string)($st['category'] ?? '')); if ($n !== '') $catNames[] = $n; }
+$seen = []; $categories = [];
+foreach ($catNames as $n) { $k = mb_strtolower($n); if (!isset($seen[$k])) { $seen[$k] = true; $categories[] = $n; } }
+$catCounts = [];
+foreach ($streams as $st) { $k = mb_strtolower(trim((string)($st['category'] ?? ''))); if ($k !== '') $catCounts[$k] = ($catCounts[$k] ?? 0) + 1; }
+
+$catIcons = [
+  'music' => ['#8b5cf6', '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'],
+  'gaming' => ['#f59e0b', '<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10v4M5 12h4"/><path d="M16 11h.01M18 13h.01"/>'],
+  'movies' => ['#ef4444', '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M8 5l-2 5M14 5l-2 5"/>'],
+  'comedy' => ['#eab308', '<circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 3 4 3 4-3 4-3M9 9.5h.01M15 9.5h.01"/>'],
+  'sports' => ['#10b981', '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0zM7 6H4v1a3 3 0 003 3M17 6h3v1a3 3 0 01-3 3"/>'],
+  'news' => ['#3b82f6', '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h6M7 13h10M7 16h10"/>'],
+  'fashion' => ['#d946ef', '<path d="M8 3L3 6l2 4 3-1v12h8V9l3 1 2-4-5-3a4 4 0 01-8 0z"/>'],
+  'education' => ['#0ea5e9', '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.5V16c0 1.5 3 3 6 3s6-1.5 6-3v-4.5"/>'],
+  'anime' => ['#ec4899', '<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>'],
+  'technology' => ['#06b6d4', '<rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 20h20"/>'],
+  'cooking' => ['#f97316', '<path d="M4 11h16v2a6 6 0 01-6 6h-4a6 6 0 01-6-6zM8 7c0-2 2-2 2-4M13 7c0-2 2-2 2-4"/>'],
+  'travel' => ['#14b8a6', '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>'],
+];
+$catIconFor = static function (string $name) use ($catIcons): array {
+    return $catIcons[mb_strtolower($name)] ?? ['#a78bfa', '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1"/>'];
+};
+
 $extraCss = <<<'CSS'
-.live-page{--lv-text:#f1f0ff;--lv-muted:#a7a9d6;--lv-line:rgba(139,92,246,.3);--lv-card:linear-gradient(160deg,rgba(22,20,58,.95),rgba(11,11,32,.98));--lv-field:rgba(10,10,32,.85);--lv-glow:rgba(124,58,237,.4);max-width:1500px;width:100%;margin:0 auto;padding:16px 22px 60px;color:var(--lv-text)}
-html[data-theme="light"] .live-page{--lv-text:#1d1544;--lv-muted:#5f6690;--lv-line:rgba(124,77,255,.35);--lv-card:linear-gradient(160deg,#fff,#f8f5ff);--lv-field:#fff;--lv-glow:rgba(124,77,255,.28)}
-.lv-main{display:grid;grid-template-columns:minmax(0,1fr) 400px;grid-template-areas:"player chat" "info chat2" "controls controls";gap:18px 20px;align-items:start}
-.lv-player-wrap{grid-area:player;position:relative;min-width:0}
-.live-player{aspect-ratio:16/9;border-radius:18px;overflow:hidden;background:radial-gradient(circle at 50% 35%,rgba(124,77,255,.18),transparent 30%),#07060f;display:grid;place-items:center;color:var(--lv-muted);border:1px solid var(--lv-line);box-shadow:0 0 28px var(--lv-glow)}
-.live-player iframe,.live-player video{width:100%;height:100%;border:0}
-.live-empty{display:grid;place-items:center;align-content:center;text-align:center;gap:8px;height:100%;width:100%;padding:20px;background:radial-gradient(circle at 50% 40%,rgba(168,85,247,.22),transparent 36%),#0a0818}
-.live-empty strong{font-size:22px;color:#fff}.live-empty span{color:#a7a9d6}
-.lv-overlay{position:absolute;left:14px;top:14px;z-index:2;display:flex;gap:8px;pointer-events:none}
-.lv-pill{display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:9px;font-weight:800;font-size:14px;color:#fff;background:rgba(10,8,30,.78);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.12)}
-.lv-pill.live{background:#e11d48;border-color:transparent;letter-spacing:.04em;box-shadow:0 0 16px rgba(225,29,72,.6)}
-.lv-pill.sched{background:#7c3aed;border-color:transparent}
-.lv-pill svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.lv-info{grid-area:info;min-width:0}
-.lv-title-row{display:flex;align-items:center;gap:16px}
-.lv-av img{width:100%;height:100%;object-fit:cover;display:block}
-.lv-av{overflow:hidden;flex:0 0 62px;width:62px;height:62px;border-radius:50%;display:grid;place-items:center;font-size:26px;font-weight:800;color:#e9d5ff;background:#0b0620;border:2px solid #a855f7;box-shadow:0 0 16px rgba(168,85,247,.5)}
-.lv-title-copy{flex:1;min-width:0}
-.lv-title-copy h1{margin:0;font-size:clamp(20px,2.4vw,27px);line-height:1.2;font-weight:800;word-break:break-word}
-.lv-sub{margin:5px 0 0;color:var(--lv-muted);font-size:14.5px}
-.lv-sub b{color:var(--lv-text);font-weight:700}
-.lv-join{display:inline-flex;align-items:center;gap:9px;padding:13px 22px;border-radius:12px;background:linear-gradient(135deg,#7c3aed,#6d28d9);color:#fff;font-weight:800;text-decoration:none;box-shadow:0 0 18px rgba(124,58,237,.5);white-space:nowrap}
-.lv-join:hover{filter:brightness(1.12);color:#fff}
-.lv-join svg{width:22px;height:22px;fill:#fff}
-.lv-desc{margin:14px 0 0;line-height:1.55;color:var(--lv-text);word-break:break-word}
-.lv-desc.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.lv-more{margin-top:4px;padding:0;border:0;background:none;color:#a78bfa;font:inherit;font-weight:700;cursor:pointer}
-.lv-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
-.lv-chip{display:inline-flex;align-items:center;gap:9px;padding:11px 20px;border-radius:999px;border:1px solid var(--lv-line);background:var(--lv-card);color:var(--lv-text);font:inherit;font-weight:700;cursor:pointer}
-.lv-chip:hover{border-color:#a855f7;box-shadow:0 0 14px var(--lv-glow)}
-.lv-chip svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.live-chat{grid-area:chat;grid-row:1/3;position:relative;align-self:stretch;min-height:440px;border:1px solid var(--lv-line);border-radius:18px;background:var(--lv-card);overflow:hidden}
-.lv-chat-in{position:absolute;inset:0;display:grid;grid-template-rows:auto 1fr auto}
-.lv-chat-head{display:flex;align-items:center;gap:10px;padding:16px 18px;border-bottom:1px solid var(--lv-line)}
-.lv-chat-head h2{margin:0;font-size:18px;font-weight:800}
-.lv-dot{width:12px;height:12px;border-radius:50%;background:#64748b}.lv-dot.on{background:#22e58b;box-shadow:0 0 10px #22e58b}
-.chat-log{overflow-y:auto;padding:14px 16px;display:grid;align-content:start;gap:12px}
-.chat-row{display:flex;align-items:flex-start;gap:11px;font-size:15px;line-height:1.4;word-break:break-word}
-.chat-av{flex:0 0 36px;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:15px;color:#0b0620}
-.chat-row b{margin-right:8px}
-.chat-note{color:var(--lv-muted);font-size:14px}
-.chat-form{display:flex;gap:0;margin:12px;border:1px solid var(--lv-line);border-radius:999px;background:var(--lv-field);overflow:hidden}
-.chat-form:focus-within{border-color:#a855f7;box-shadow:0 0 14px var(--lv-glow)}
-.chat-form input{flex:1;min-width:0;border:0;outline:0;padding:13px 18px;background:transparent;color:inherit;font:inherit}
-.chat-form button{display:grid;place-items:center;width:54px;border:0;background:linear-gradient(135deg,#7c3aed,#a855f7);color:#fff;cursor:pointer}
-.chat-form button svg{width:22px;height:22px;fill:#fff}
-.chat-form button:disabled{opacity:.45;cursor:not-allowed}
-.lv-controls{grid-area:controls;border:1px solid var(--lv-line);border-radius:18px;background:var(--lv-card);overflow:hidden}
-.lv-controls summary{display:flex;align-items:center;gap:12px;padding:16px 22px;cursor:pointer;list-style:none;font-size:18px;font-weight:800}
+/* ── Live page: follows the site's light / dark theme ── */
+.lv-page{
+  --lv-red:#e02020; --lv-red-glow:rgba(224,32,32,.45);
+  --lv-text:#f1f1f1; --lv-muted:#9a9aa3; --lv-card:#161616; --lv-field:#1e1e1e;
+  --lv-border:rgba(255,255,255,.09); --lv-chip:#1e1e26; --lv-chip-border:rgba(255,255,255,.12);
+  --lv-count:rgba(255,255,255,.1); --lv-active-bg:#e02020; --lv-active-text:#fff;
+  --lv-shadow:0 8px 28px rgba(0,0,0,.5);
+  color:var(--lv-text); padding:0 28px 60px; max-width:1500px; margin:0 auto; width:100%; box-sizing:border-box;
+}
+html[data-theme="light"] .lv-page{
+  --lv-text:#1a1a22; --lv-muted:#666672; --lv-card:#ffffff; --lv-field:#f3f3f8;
+  --lv-border:rgba(0,0,0,.1); --lv-chip:#f1eefe; --lv-chip-border:#d8d2f3;
+  --lv-count:rgba(0,0,0,.07); --lv-active-bg:#111111; --lv-active-text:#fff;
+  --lv-shadow:0 8px 24px rgba(30,20,80,.14); --lv-red-glow:rgba(224,32,32,.28);
+}
+
+/* Header */
+.lv-header{display:flex;align-items:center;gap:20px;padding:28px 0 22px}
+.lv-header-icon{width:56px;height:56px;display:grid;place-items:center;background:rgba(224,32,32,.12);border-radius:14px;border:1px solid rgba(224,32,32,.3);flex-shrink:0}
+.lv-header-icon svg{width:30px;height:30px}
+.lv-header-text h1{margin:0;font-size:32px;font-weight:800;letter-spacing:-.5px}
+.lv-header-text p{margin:4px 0 0;color:var(--lv-muted);font-size:14px}
+.lv-go-live{margin-left:auto;display:inline-flex;align-items:center;gap:10px;padding:14px 26px;background:var(--lv-red);color:#fff;font-weight:800;font-size:15px;border-radius:10px;border:0;cursor:pointer;box-shadow:0 0 20px var(--lv-red-glow);text-decoration:none;transition:filter .15s}
+.lv-go-live:hover{filter:brightness(1.12);color:#fff}
+.lv-go-live svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* Category chips — every category visible, wraps onto extra rows */
+.lv-tabs{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:26px}
+.lv-tab{display:inline-flex;align-items:center;gap:9px;padding:9px 16px;border-radius:12px;border:1px solid var(--lv-chip-border);background:var(--lv-chip);color:var(--lv-text);font:inherit;font-size:15px;font-weight:600;cursor:pointer;transition:border-color .15s,transform .15s,box-shadow .15s}
+.lv-tab svg{width:20px;height:20px;fill:none;stroke:var(--c,currentColor);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+.lv-tab .n{min-width:26px;height:26px;padding:0 7px;display:inline-grid;place-items:center;border-radius:999px;background:var(--lv-count);font-size:13px;font-weight:700;color:var(--lv-muted)}
+.lv-tab:hover{border-color:var(--lv-red);transform:translateY(-1px)}
+.lv-tab:focus-visible{outline:2px solid var(--lv-red);outline-offset:2px}
+.lv-tab.active{background:var(--lv-active-bg);border-color:var(--lv-active-bg);color:var(--lv-active-text)}
+.lv-tab.active .n{background:rgba(255,255,255,.2);color:var(--lv-active-text)}
+.lv-tab.active svg{stroke:var(--lv-active-text)}
+.lv-tab.is-empty:not(.active){opacity:.8}
+
+/* Grid + cards */
+.lv-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.lv-card{border-radius:14px;overflow:hidden;background:var(--lv-card);border:1px solid var(--lv-border);text-decoration:none;color:var(--lv-text);display:block;transition:transform .18s,border-color .18s,box-shadow .18s}
+.lv-card:hover{transform:translateY(-4px);border-color:rgba(224,32,32,.5);box-shadow:var(--lv-shadow)}
+.lv-thumb-wrap{position:relative;aspect-ratio:16/9;overflow:hidden;background:#111}
+.lv-thumb-wrap img{width:100%;height:100%;object-fit:cover;display:block}
+.lv-thumb-fallback{width:100%;height:100%;background:radial-gradient(circle at 40% 45%,rgba(224,32,32,.35),rgba(13,13,13,.92) 60%);display:grid;place-items:center;font-size:44px}
+.lv-badge-wrap{position:absolute;top:10px;left:10px;display:flex;gap:6px}
+.lv-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:6px;background:var(--lv-red);color:#fff;font-size:11px;font-weight:900;letter-spacing:.06em}
+.lv-badge::before{content:'';width:7px;height:7px;border-radius:50%;background:#fff;animation:lv-pulse 1.4s ease infinite}
+.lv-badge.scheduled{background:#6d28d9}.lv-badge.scheduled::before{animation:none}
+.lv-viewers-chip{position:absolute;top:10px;right:10px;display:inline-flex;align-items:center;gap:5px;padding:5px 10px;background:rgba(0,0,0,.72);backdrop-filter:blur(4px);border-radius:6px;color:#fff;font-size:12px;font-weight:700}
+.lv-viewers-chip svg{width:14px;height:14px;fill:none;stroke:#ccc;stroke-width:2}
+.lv-card-foot{display:flex;align-items:center;gap:12px;padding:14px 16px}
+.lv-creator-av{flex:0 0 40px;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:17px;font-weight:800;color:#0d0d0d}
+.lv-card-meta{flex:1;min-width:0}
+.lv-card-title{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:3px}
+.lv-card-sub{color:var(--lv-muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lv-card-dots{flex-shrink:0;width:32px;height:32px;border-radius:8px;display:grid;place-items:center;background:transparent;border:1px solid transparent;cursor:pointer;color:var(--lv-muted)}
+.lv-card-dots:hover{background:var(--lv-field);border-color:var(--lv-border);color:var(--lv-text)}
+.lv-card-dots svg{width:18px;height:18px;fill:currentColor}
+.lv-empty-state{grid-column:1/-1;text-align:center;padding:60px 20px;border:1px dashed var(--lv-border);border-radius:14px;color:var(--lv-muted)}
+.lv-empty-state strong{display:block;font-size:18px;color:var(--lv-text);margin-bottom:8px}
+
+/* Creator controls */
+.lv-controls{margin-top:32px;border:1px solid var(--lv-border);border-radius:14px;background:var(--lv-card);overflow:hidden}
+.lv-controls summary{display:flex;align-items:center;gap:12px;padding:18px 24px;cursor:pointer;list-style:none;font-size:16px;font-weight:800}
+.lv-controls[open] summary{border-bottom:1px solid var(--lv-border)}
 .lv-controls summary::-webkit-details-marker{display:none}
-.lv-controls summary i{width:14px;height:14px;border-radius:50%;background:#ff2a32;box-shadow:0 0 12px #ff2a32}
-.lv-controls summary::after{content:"";margin-left:auto;width:10px;height:10px;border-right:2px solid var(--lv-muted);border-bottom:2px solid var(--lv-muted);transform:rotate(45deg);transition:transform .15s}
+.lv-controls summary i{width:12px;height:12px;border-radius:50%;background:var(--lv-red);box-shadow:0 0 10px var(--lv-red-glow)}
+.lv-controls summary::after{content:'';margin-left:auto;width:10px;height:10px;border-right:2px solid var(--lv-muted);border-bottom:2px solid var(--lv-muted);transform:rotate(45deg);transition:transform .15s}
 .lv-controls[open] summary::after{transform:rotate(-135deg)}
-.live-create{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px 16px;padding:6px 22px 22px;align-items:end}
-.lv-f{display:grid;gap:7px;font-size:13.5px;font-weight:700;color:var(--lv-muted)}
-.lv-f.c4{grid-column:span 4}.lv-f.c3{grid-column:span 3}.lv-f.c6{grid-column:span 6}.lv-f.c12{grid-column:1/-1}
-.live-create input,.live-create textarea{width:100%;box-sizing:border-box;min-height:48px;border:1px solid var(--lv-line);border-radius:12px;padding:12px 14px;background:var(--lv-field);color:var(--lv-text);font:inherit}
-.live-create input:focus,.live-create textarea:focus{outline:0;border-color:#a855f7;box-shadow:0 0 0 3px rgba(168,85,247,.22)}
-.live-create textarea{min-height:86px;resize:vertical}
-.lv-thumb{display:flex;align-items:center;gap:12px}
-.lv-thumb img{flex:0 0 auto;width:96px;height:54px;object-fit:cover;border-radius:8px;border:1px solid var(--lv-line);background:#150f3a}
-.lv-btns{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-.lv-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:48px;padding:0 24px;border-radius:12px;border:1px solid var(--lv-line);background:transparent;color:var(--lv-text);font:inherit;font-weight:800;cursor:pointer}
-.lv-btn:hover{border-color:#a855f7;box-shadow:0 0 14px var(--lv-glow)}
-.lv-btn.primary{border:0;background:linear-gradient(135deg,#7c3aed,#6d28d9);color:#fff}
-.lv-btn.go{border:0;background:linear-gradient(135deg,#ff2a32,#e11d8a);color:#fff;box-shadow:0 0 18px rgba(255,46,147,.45)}
+.lv-creator-form{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px 16px;padding:22px 24px;align-items:end}
+.lv-cf{display:grid;gap:7px;font-size:13px;font-weight:700;color:var(--lv-muted)}
+.lv-cf.c4{grid-column:span 4}.lv-cf.c3{grid-column:span 3}.lv-cf.c6{grid-column:span 6}.lv-cf.c12{grid-column:1/-1}
+.lv-creator-form input,.lv-creator-form textarea,.lv-creator-form select{width:100%;box-sizing:border-box;min-height:46px;border:1px solid var(--lv-border);border-radius:10px;padding:11px 14px;background:var(--lv-field);color:var(--lv-text);font:inherit}
+.lv-creator-form input:focus,.lv-creator-form textarea:focus,.lv-creator-form select:focus{outline:0;border-color:var(--lv-red);box-shadow:0 0 0 3px rgba(224,32,32,.18)}
+.lv-creator-form textarea{min-height:84px;resize:vertical}
+.lv-cf-thumb{display:flex;align-items:center;gap:10px}
+.lv-cf-thumb img{flex:0 0 auto;width:90px;height:52px;object-fit:cover;border-radius:8px;border:1px solid var(--lv-border)}
+.lv-form-btns{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.lv-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 22px;border-radius:10px;border:1px solid var(--lv-border);background:var(--lv-field);color:var(--lv-text);font:inherit;font-weight:700;cursor:pointer}
+.lv-btn:hover{border-color:rgba(224,32,32,.5)}
+.lv-btn.primary{border:0;background:var(--lv-red);color:#fff}
+.lv-btn.go{border:0;background:linear-gradient(135deg,#ff2a32,#c8003d);color:#fff}
 .lv-btn[hidden]{display:none}
-.lv-status{color:var(--lv-muted);font-size:14px}
-.lv-title-row .vs-vip-ring{align-self:center}
-.chat-ring{flex:0 0 auto;display:inline-flex;padding:1px;border:2px solid #f5b301;border-radius:50%;box-shadow:0 0 8px rgba(245,179,1,.45)}
-.chat-ring .chat-av{flex:0 0 30px;width:30px;height:30px;font-size:13px}
-.chat-vip{display:inline-block;vertical-align:-3px;margin:0 6px 0 -2px}
-@media(max-width:480px){.lv-title-row .vs-vip-ring{width:48px!important;height:48px!important}}
-.lv-ended{background:radial-gradient(circle at 50% 40%,rgba(120,120,160,.22),transparent 38%),#0a0818}
-.lv-ended .lv-btn{margin-top:8px;text-decoration:none}
-.live-section{margin-top:34px}
-.live-section-head h2{margin:0 0 14px;font-size:22px;font-weight:800}
-.live-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
-.live-card{min-width:0;border-radius:16px;overflow:hidden;background:var(--lv-card);border:1px solid var(--lv-line);color:inherit;text-decoration:none;transition:transform .16s,box-shadow .16s,border-color .16s}
-.live-card:hover{transform:translateY(-4px);border-color:rgba(192,132,252,.75);box-shadow:0 0 24px var(--lv-glow)}
-.live-card-thumb{position:relative;display:block;aspect-ratio:16/9;background:radial-gradient(circle at 50% 45%,rgba(168,85,247,.25),transparent 40%),linear-gradient(135deg,#23205c,#7c3aed)}
-.live-card img{width:100%;height:100%;object-fit:cover}
-.live-card-overlay{position:absolute;left:10px;top:10px}
-.live-badge{display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:5px 10px;background:#e11d48;color:#fff;font-size:11px;font-weight:900;letter-spacing:.05em}
-.live-badge.scheduled{background:#7c3aed}
-.live-card-copy{padding:13px 14px}
-.live-card-copy strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:5px}
-.live-card-meta{color:var(--lv-muted);font-size:13px}
-.live-none{grid-column:1/-1;padding:30px;text-align:center;border:1px dashed var(--lv-line);border-radius:16px;color:var(--lv-muted)}
-@media(max-width:1100px){.lv-main{grid-template-columns:1fr;grid-template-areas:"player" "chat" "info" "controls"}.live-chat{grid-row:auto;height:440px;min-height:0}.live-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.lv-f.c4,.lv-f.c3{grid-column:span 6}}
-@media(max-width:760px){.live-page{padding:10px 10px 46px}.lv-title-row{flex-wrap:wrap}.lv-join{width:100%;justify-content:center}.live-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.lv-f.c4,.lv-f.c3,.lv-f.c6{grid-column:1/-1}.live-create{padding:4px 16px 18px}.lv-btn{flex:1 1 140px}.lv-pill{font-size:12px;padding:5px 10px}}
-@media(max-width:480px){.live-grid{grid-template-columns:1fr}.lv-av{flex-basis:48px;width:48px;height:48px;font-size:20px}}
+.lv-form-status{color:var(--lv-muted);font-size:13px}
+
+@keyframes lv-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.8)}}
+@media(max-width:1100px){.lv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.lv-cf.c4,.lv-cf.c3{grid-column:span 6}}
+@media(max-width:700px){
+  .lv-page{padding:0 12px 48px}.lv-header{flex-wrap:wrap;gap:14px}.lv-go-live{width:100%;justify-content:center;order:3}
+  .lv-grid{grid-template-columns:1fr}.lv-cf.c4,.lv-cf.c3,.lv-cf.c6{grid-column:1/-1}.lv-creator-form{padding:14px}.lv-btn{flex:1 1 130px}
+  .lv-tabs{gap:8px}.lv-tab{padding:8px 12px;font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){.lv-badge::before{animation:none}.lv-card,.lv-tab{transition:none}}
 CSS;
-vs_page_start('Live streams', 'live', $extraCss);
+
+vs_page_start('Live', 'live', $extraCss);
 ?>
-<div class="live-page">
-  <div class="lv-main">
+<div class="lv-page">
 
-    <section class="lv-player-wrap">
-      <?php if ($activeStream): ?>
-        <div class="lv-overlay">
-          <?php if ($isLive): ?>
-            <span class="lv-pill live"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 010 8.4M7.8 16.2a6 6 0 010-8.4M19 5a10 10 0 010 14M5 19A10 10 0 015 5"/></svg>LIVE</span>
-            <span class="lv-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="js-viewers"><?= (int)$activeStream['viewer_count'] ?></span></span>
-          <?php else: ?>
-            <span class="lv-pill sched"><?= $activeStream['status'] === 'scheduled' ? 'SCHEDULED' : ($isEnded ? 'ENDED' : 'OFFLINE') ?></span>
-          <?php endif; ?>
-        </div>
-      <?php endif; ?>
-      <div class="live-player" data-stream-id="<?= $activeStream ? (int)$activeStream['id'] : 0 ?>">
-        <?php if ($isEnded): ?>
-          <div class="live-empty lv-ended">
-            <strong>This stream has ended</strong>
-            <span>Thanks for watching<?= $creatorName !== '' ? ' ' . $h($creatorName) . '’s stream' : '' ?>.<?php $ranFor = vs_live_duration((string)$activeStream['started_at'], (string)$activeStream['ended_at']); if ($ranFor !== ''): ?> It ran for <?= $h($ranFor) ?>.<?php endif; ?></span>
-            <a class="lv-btn primary" href="#liveMore">Watch more streams</a>
-          </div>
-        <?php elseif ($activeStream && $activeStream['status'] === 'live' && $activePlayableUrl !== ''): ?>
-          <?php if (preg_match('/\.(m3u8|mp4|webm)(?:\?|$)/i', $activePlayableUrl)): ?>
-            <video id="liveVideo" controls autoplay playsinline src="<?= $h($activePlayableUrl) ?>"></video>
-          <?php else: ?>
-            <iframe src="<?= $h(vs_live_embed_url($activePlayableUrl)) ?>" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen loading="eager"></iframe>
-          <?php endif; ?>
-        <?php elseif ($activeStream && $activeYoutubeId !== ''): ?>
-          <iframe src="<?= $h(vs_live_embed_url($activeThumbnailUrl, false)) ?>" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen loading="eager"></iframe>
-        <?php elseif ($activeStream && trim((string)$activeStream['thumbnail_url']) !== ''): ?>
-          <img src="<?= $h($activeStream['thumbnail_url']) ?>" alt="<?= $h($activeStream['title']) ?>" style="width:100%;height:100%;object-fit:cover" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'live-empty',innerHTML:'<strong>Stream preview</strong><span>Waiting for the stream to start.</span>'}))">
-        <?php else: ?>
-          <div class="live-empty">
-            <strong><?= $activeStream && $activeStream['status'] === 'scheduled' ? 'Scheduled live stream' : 'No live stream selected' ?></strong>
-            <span>Choose a live stream or schedule one below.</span>
-          </div>
-        <?php endif; ?>
-      </div>
-    </section>
-
-    <aside class="live-chat">
-      <div class="lv-chat-in">
-        <div class="lv-chat-head"><span class="lv-dot<?= $isLive ? ' on' : '' ?>"></span><h2>Live Chat</h2></div>
-        <div class="chat-log" id="chatLog">
-          <?php if (!$activeStream): ?><div class="chat-note">No live chat selected.</div>
-          <?php elseif ($isEnded): ?><div class="chat-note">This stream has ended. Chat is closed.</div>
-          <?php elseif (!$isLive): ?><div class="chat-note">Chat opens when the stream goes live.</div><?php endif; ?>
-        </div>
-        <form class="chat-form" id="chatForm">
-          <input name="message" maxlength="500" autocomplete="off" placeholder="<?= $username ? ($isLive ? 'Say something...' : ($isEnded ? 'Chat closed' : 'Chat available when live')) : 'Sign in to chat' ?>" <?= $chatOn ? '' : 'disabled' ?>>
-          <button type="submit" aria-label="Send message" <?= $chatOn ? '' : 'disabled' ?>><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg></button>
-        </form>
-      </div>
-    </aside>
-
-    <section class="lv-info">
-      <?php if ($activeStream): ?>
-        <div class="lv-title-row">
-          <?= $ringOpen ?><span class="lv-av" aria-hidden="true"><?php if ($creatorAvatar !== ''): ?><img src="<?= $h($creatorAvatar) ?>" alt="" data-i="<?= $h($initial) ?>" onerror="this.replaceWith(document.createTextNode(this.dataset.i))"><?php else: ?><?= $h($initial) ?><?php endif; ?></span><?= $ringClose ?>
-          <div class="lv-title-copy">
-            <h1><?= $h($activeStream['title']) ?></h1>
-            <p class="lv-sub"><b><?= $h($creatorName) ?></b><?= $vipBadge($creatorName, 18) ?>
-              <?php if ($isLive): ?> &nbsp;&bull;&nbsp; <span class="js-viewers" id="liveViewerCount"><?= (int)$activeStream['viewer_count'] ?></span> watching<?php if ($activeStream['started_at']): ?> &nbsp;&bull;&nbsp; Started <?= $h(vs_live_ago((string)$activeStream['started_at'])) ?><?php endif; ?>
-              <?php if ($ytViewers !== null): ?> &nbsp;&bull;&nbsp; <?= number_format($ytViewers) ?> on YouTube<?php endif; ?>
-              <?php elseif ($activeStream['status'] === 'scheduled' && $activeStream['scheduled_at']): ?> &nbsp;&bull;&nbsp; Starts <?= $h(date('M j, g:i A', strtotime((string)$activeStream['scheduled_at']))) ?>
-              <?php elseif ($isEnded): ?> &nbsp;&bull;&nbsp; Ended <?= $h(vs_live_ago((string)$activeStream['ended_at'])) ?>
-              <?php endif; ?></p>
-          </div>
-          <a class="lv-join" href="memberships.php?creator=<?= urlencode($creatorName) ?>"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-1.6 10H4.600L3 8zm1.8 12h14.400v1.600H4.800z"/></svg>Memberships</a>
-        </div>
-        <?php if ($desc !== ''): ?>
-          <div class="lv-desc<?= $descLong ? ' clamp' : '' ?>" id="lvDesc"><?= nl2br($h($desc)) ?></div>
-          <?php if ($descLong): ?><button type="button" class="lv-more" id="lvMore">...more</button><?php endif; ?>
-        <?php endif; ?>
-        <div class="lv-actions">
-          <?php if ($yt && $yt['likes'] !== null): ?><span class="lv-chip" title="Likes on YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H3v-9h4zm0 0l4-8a2 2 0 012 2v4h6a2 2 0 012 2.300l-1.300 7A2 2 0 0117.700 20H7"/></svg><span><?= number_format((int)$yt['likes']) ?></span></span><?php endif; ?>
-          <button type="button" class="lv-chip" id="lvShare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a1 1 0 001 1h14a1 1 0 001-1v-7M16 6l-4-4-4 4M12 2v13"/></svg><span>Share</span></button>
-        </div>
-      <?php else: ?>
-        <div class="lv-title-row"><div class="lv-title-copy"><h1>Live streams</h1><p class="lv-sub">Pick a stream below or schedule your own.</p></div></div>
-      <?php endif; ?>
-    </section>
-
+  <!-- Page header -->
+  <div class="lv-header">
+    <div class="lv-header-icon">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 010 8.4M7.8 16.2a6 6 0 010-8.4M19 5a10 10 0 010 14M5 19A10 10 0 015 5" fill="none" stroke="#ff2a2a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="lv-header-text">
+      <h1>Live</h1>
+      <p>Browse all live streams and shorts</p>
+    </div>
     <?php if ($username !== ''): ?>
-    <details class="lv-controls"<?= $isMine ? ' open' : '' ?>>
-      <summary><i></i>Creator Live Controls</summary>
-      <form class="live-create" id="liveForm">
-        <input type="hidden" name="csrf" value="<?= $h($liveCsrf) ?>">
-        <label class="lv-f c4">Stream Title
-          <input name="title" maxlength="160" placeholder="Stream title" required value="<?= $h($isMine ? $activeStream['title'] : '') ?>">
-        </label>
-        <label class="lv-f c4">Stream URL
-          <input name="stream_url" type="url" placeholder="HLS, MP4, WebM, or embed URL" value="<?= $h($isMine ? $activeStream['stream_url'] : '') ?>">
-        </label>
-        <div class="lv-f c4">Thumbnail
-          <div class="lv-thumb">
-            <?php if ($isMine && $ytThumb !== ''): ?><img src="<?= $h($ytThumb) ?>" alt="" onerror="this.style.display='none'"><?php endif; ?>
-            <input name="thumbnail_url" type="url" placeholder="Thumbnail URL" value="<?= $h($isMine ? $activeStream['thumbnail_url'] : '') ?>">
-          </div>
-        </div>
-        <label class="lv-f c4">Schedule
-          <input name="scheduled_at" type="datetime-local" value="<?= $h($isMine && $activeStream['scheduled_at'] ? date('Y-m-d\TH:i', strtotime($activeStream['scheduled_at'])) : '') ?>">
-        </label>
-        <label class="lv-f c12">Description
-          <textarea name="description" maxlength="1000" rows="3" placeholder="Describe your live stream"><?= $h($isMine ? $activeStream['description'] : '') ?></textarea>
-        </label>
-        <div class="lv-btns">
-          <button type="submit" class="lv-btn primary">Save stream</button>
-          <button type="button" id="ytFetch" class="lv-btn" title="Fill title, description and thumbnail from the YouTube link in Stream URL">Fetch from YouTube</button>
-          <button type="button" id="goLiveButton" class="lv-btn go" <?= $isMine && $activeStream['status'] === 'scheduled' ? '' : 'hidden' ?>>Go live</button>
-          <button type="button" id="endLiveButton" class="lv-btn go" <?= $isMine && $isLive ? '' : 'hidden' ?>>End Stream</button>
-          <span class="lv-status" id="lvStatus" role="status"></span>
-        </div>
-      </form>
-    </details>
+    <a class="lv-go-live" href="#lv-creator-controls">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l4.553-2.07A1 1 0 0121 8.9V15.1a1 1 0 01-1.447.97L15 14M5 8h7a2 2 0 012 2v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4a2 2 0 012-2z"/></svg>
+      Go Live
+    </a>
     <?php endif; ?>
   </div>
 
-  <section class="live-section" id="liveMore" aria-label="Live streams">
-    <div class="live-section-head"><h2>Live now &amp; upcoming</h2></div>
-    <div class="live-grid">
-      <?php foreach ($streams as $stream): ?>
-        <a class="live-card" href="live.php?stream=<?= (int)$stream['id'] ?>">
-          <div class="live-card-thumb">
-            <?php if ($stream['thumbnail_url'] !== ''): ?>
-              <?php $cardYoutubeId = vs_live_youtube_id((string)$stream['thumbnail_url']); ?>
-              <?php if ($cardYoutubeId !== ''): ?>
-                <img src="<?= $h('https://i.ytimg.com/vi/' . rawurlencode($cardYoutubeId) . '/hqdefault.jpg') ?>" alt="" onerror="this.style.display='none'">
-              <?php else: ?>
-                <img src="<?= $h($stream['thumbnail_url']) ?>" alt="" onerror="this.style.display='none'">
-              <?php endif; ?>
+  <!-- Category filter chips (all categories) -->
+  <div class="lv-tabs" role="tablist" id="lvTabs" aria-label="Filter by category">
+    <button class="lv-tab active" role="tab" aria-selected="true" data-cat="all"><span>All</span><span class="n"><?= count($streams) ?></span></button>
+    <?php foreach ($categories as $cat):
+      [$ic, $ip] = $catIconFor($cat);
+      $cn = $catCounts[mb_strtolower($cat)] ?? 0; ?>
+      <button class="lv-tab<?= $cn === 0 ? ' is-empty' : '' ?>" role="tab" aria-selected="false" data-cat="<?= $h(mb_strtolower($cat)) ?>" style="--c:<?= $h($ic) ?>">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><?= $ip ?></svg><span><?= $h($cat) ?></span><span class="n"><?= (int)$cn ?></span>
+      </button>
+    <?php endforeach; ?>
+  </div>
+
+  <!-- Live stream grid -->
+  <div class="lv-grid" id="lvGrid">
+    <?php if ($streams): ?>
+      <?php
+      $palette = ['#c084fc','#22d3ee','#34d399','#f472b6','#fbbf24','#60a5fa','#f97316','#e879f9'];
+      foreach ($streams as $stream):
+        $cardThumb = '';
+        $cardYtId = '';
+        if ($stream['thumbnail_url'] !== '') {
+          $cardYtId = vs_live_youtube_id((string)$stream['thumbnail_url']);
+          $cardThumb = $cardYtId !== '' ? 'https://i.ytimg.com/vi/' . rawurlencode($cardYtId) . '/hqdefault.jpg' : $stream['thumbnail_url'];
+        }
+        $cardIsLive = $stream['status'] === 'live';
+        $vc = (int)$stream['viewer_count'];
+        $vcStr = $vc >= 1000 ? round($vc / 1000, 1) . 'K' : (string)$vc;
+        $catLabel = trim((string)($stream['category'] ?? ''));
+        $catShow = $catLabel !== '' ? $catLabel : ($cardIsLive ? 'Live' : 'Scheduled');
+        $cardInitial = strtoupper(substr((string)$stream['username'], 0, 1) ?: 'L');
+        $hval = 0; foreach (str_split((string)$stream['username']) as $ch) $hval = ($hval * 31 + ord($ch)) & 0x7fffffff;
+        $avColor = $palette[$hval % count($palette)];
+        $timeAgo = $cardIsLive ? vs_live_ago($stream['started_at']) : ($stream['scheduled_at'] ? date('M j, g:i A', strtotime($stream['scheduled_at'])) : 'Scheduled');
+      ?>
+        <a class="lv-card" href="live.php?stream=<?= (int)$stream['id'] ?>" data-cat="<?= $h(mb_strtolower($catLabel)) ?>">
+          <div class="lv-thumb-wrap">
+            <?php if ($cardThumb !== ''): ?>
+              <img src="<?= $h($cardThumb) ?>" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'lv-thumb-fallback',textContent:'📺'}))">
+            <?php else: ?>
+              <div class="lv-thumb-fallback">📺</div>
             <?php endif; ?>
-            <div class="live-card-overlay"><span class="live-badge<?= $stream['status'] === 'scheduled' ? ' scheduled' : '' ?>"><?= $stream['status'] === 'live' ? 'LIVE' : 'UPCOMING' ?></span></div>
+            <!-- LIVE / SCHEDULED badge -->
+            <div class="lv-badge-wrap">
+              <span class="lv-badge<?= $cardIsLive ? '' : ' scheduled' ?>"><?= $cardIsLive ? 'LIVE' : 'UPCOMING' ?></span>
+            </div>
+            <!-- Viewer count chip -->
+            <?php if ($cardIsLive): ?>
+            <div class="lv-viewers-chip">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              <?= $h($vcStr) ?>
+            </div>
+            <?php endif; ?>
           </div>
-          <div class="live-card-copy">
-            <strong><?= $h($stream['title']) ?></strong>
-            <span class="live-card-meta"><?= $h($stream['username']) ?><?= $vipBadge((string)$stream['username'], 14) ?> · <?= $stream['status'] === 'live' ? number_format((int)$stream['viewer_count']) . ' watching' : ($stream['scheduled_at'] ? date('M j, g:i A', strtotime($stream['scheduled_at'])) : 'Scheduled') ?></span>
+          <div class="lv-card-foot">
+            <span class="lv-creator-av" style="background:<?= $h($avColor) ?>" aria-hidden="true"><?= $h($cardInitial) ?></span>
+            <div class="lv-card-meta">
+              <div class="lv-card-title"><?= $h($stream['title']) ?></div>
+              <div class="lv-card-sub"><?= $h($catShow) ?> &bull; <?= $h($timeAgo) ?></div>
+            </div>
+            <button class="lv-card-dots" aria-label="More options" onclick="event.preventDefault()">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
+            </button>
           </div>
         </a>
       <?php endforeach; ?>
-      <?php if (!$streams): ?><div class="live-none">No live streams or upcoming streams yet.</div><?php endif; ?>
-    </div>
-  </section>
+    <?php else: ?>
+      <div class="lv-empty-state">
+        <strong>No live streams yet</strong>
+        Go live to be the first on the platform.
+      </div>
+    <?php endif; ?>
+  </div>
+
+  <!-- Creator Controls -->
+  <?php if ($username !== ''): ?>
+  <details class="lv-controls" id="lv-creator-controls"<?= $isMine ? ' open' : '' ?>>
+    <summary><i></i>Creator Live Controls</summary>
+    <form class="lv-creator-form" id="liveForm">
+      <input type="hidden" name="csrf" value="<?= $h($liveCsrf) ?>">
+      <label class="lv-cf c4">Stream Title
+        <input name="title" maxlength="160" placeholder="Your stream title" required value="<?= $h($isMine ? $activeStream['title'] : '') ?>">
+      </label>
+      <label class="lv-cf c4">Stream URL
+        <input name="stream_url" type="url" placeholder="https://www.youtube.com/watch?v=..." value="<?= $h($isMine && trim((string)$activeStream['stream_url']) !== '' ? $activeStream['stream_url'] : 'https://www.youtube.com/') ?>">
+      </label>
+      <div class="lv-cf c4">Thumbnail
+        <div class="lv-cf-thumb">
+          <?php if ($isMine && $ytThumb !== ''): ?><img src="<?= $h($ytThumb) ?>" alt="" onerror="this.style.display='none'"><?php endif; ?>
+          <input name="thumbnail_url" type="url" placeholder="Thumbnail URL" value="<?= $h($isMine ? $activeStream['thumbnail_url'] : '') ?>">
+        </div>
+      </div>
+      <label class="lv-cf c4">Schedule
+        <input name="scheduled_at" type="datetime-local" value="<?= $h($isMine && $activeStream['scheduled_at'] ? date('Y-m-d\TH:i', strtotime($activeStream['scheduled_at'])) : '') ?>">
+      </label>
+      <label class="lv-cf c4">Category
+        <select name="category">
+          <option value="">Choose a category</option>
+          <?php $myCat = $isMine ? mb_strtolower(trim((string)($activeStream['category'] ?? ''))) : ''; foreach ($categories as $cat): ?>
+            <option value="<?= $h($cat) ?>"<?= $myCat === mb_strtolower($cat) ? ' selected' : '' ?>><?= $h($cat) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </label>
+      <label class="lv-cf c12">Description
+        <textarea name="description" maxlength="1000" rows="3" placeholder="Describe your live stream"><?= $h($isMine ? $activeStream['description'] : '') ?></textarea>
+      </label>
+      <div class="lv-form-btns">
+        <button type="submit" class="lv-btn primary">Save Stream</button>
+        <button type="button" id="ytFetch" class="lv-btn">Fetch from YouTube</button>
+        <button type="button" id="goLiveButton" class="lv-btn go" <?= $isMine && $activeStream['status'] === 'scheduled' ? '' : 'hidden' ?>>▶ Go Live</button>
+        <button type="button" id="endLiveButton" class="lv-btn go" <?= $isMine && $isLive ? '' : 'hidden' ?>>■ End Stream</button>
+        <span class="lv-form-status" id="lvStatus" role="status"></span>
+      </div>
+    </form>
+  </details>
+  <?php endif; ?>
+
 </div>
+
 <script>
 (() => {
   const streamId = <?= $activeStream ? (int)$activeStream['id'] : 0 ?>;
   const streamIsLive = <?= $isLive ? 'true' : 'false' ?>;
   const form = document.getElementById('liveForm');
-  const chatForm = document.getElementById('chatForm');
   const statusEl = document.getElementById('lvStatus');
   const liveCsrf = <?= json_encode($liveCsrf, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
   let savedId = <?= $activeStream && $isMine ? (int)$activeStream['id'] : 0 ?>;
-  const palette = ['#c084fc', '#22d3ee', '#34d399', '#f472b6', '#fbbf24', '#60a5fa'];
-  const VIP_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" role="img" aria-label="VIP"><circle cx="12" cy="12" r="11" fill="#fff" stroke="rgba(128,128,128,.55)" stroke-width="1"/><path d="M7 12.6l3.2 3.2L17 8.9" fill="none" stroke="#111" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const colorFor = (name) => { let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return palette[h % palette.length]; };
-  const say = (text) => { if (statusEl) statusEl.textContent = text || ''; };
 
-  if (form) form.addEventListener('submit', async (event) => {
-    event.preventDefault();
+  const say = (t) => { if (statusEl) statusEl.textContent = t || ''; };
+  const isYtHome = (u) => /^https?:\/\/(www\.|m\.)?youtube\.com\/?$/i.test((u || '').trim());
+
+  // ── Category filter chips ──
+  const tabs = document.querySelectorAll('.lv-tab');
+  const cards = document.querySelectorAll('.lv-card');
+  const grid = document.getElementById('lvGrid');
+  const noMatch = document.createElement('div');
+  noMatch.className = 'lv-empty-state';
+  noMatch.hidden = true;
+  noMatch.innerHTML = '<strong>Nothing live in this category</strong>Try another category or check back soon.';
+  grid.append(noMatch);
+  tabs.forEach(tab => tab.addEventListener('click', () => {
+    tabs.forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
+    tab.classList.add('active'); tab.setAttribute('aria-selected', 'true');
+    const cat = tab.dataset.cat; let shown = 0;
+    cards.forEach(card => {
+      const ok = cat === 'all' || card.dataset.cat === cat;
+      card.style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    });
+    noMatch.hidden = shown > 0 || cards.length === 0;
+  }));
+
+  // ── Creator form: Save ──
+  if (form) form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    say('Saving...');
+    if (isYtHome(form.elements.stream_url.value)) form.elements.stream_url.value = ''; // bare homepage is not a stream
     const body = new URLSearchParams(new FormData(form));
     body.set('action', 'save');
     if (savedId) body.set('id', String(savedId));
     try {
-      const response = await fetch('live-api.php?action=save', { method: 'POST', body });
-      const data = await response.json();
-      if (!data.ok) return alert(data.error || 'Could not save stream');
-      savedId = data.id;
+      const r = await fetch('live-api.php?action=save', { method: 'POST', body });
+      const d = await r.json();
+      if (!d.ok) return alert(d.error || 'Could not save stream');
+      savedId = d.id;
       document.getElementById('goLiveButton').hidden = false;
-      document.getElementById('endLiveButton').hidden = false;
-      say('Saved.');
-    } catch (e) { alert('Could not save stream'); }
+      say('Saved ✓');
+    } catch { alert('Could not save stream'); }
   });
 
+  // ── Go live / End stream ──
   async function control(action) {
     if (!savedId && !streamId) return;
     const body = new URLSearchParams({ action, id: String(savedId || streamId), csrf: liveCsrf });
-    const response = await fetch('live-api.php?action=' + action, { method: 'POST', body });
-    const data = await response.json();
-    if (!data.ok) return alert(data.error || 'Could not update stream');
+    const r = await fetch('live-api.php?action=' + action, { method: 'POST', body });
+    const d = await r.json();
+    if (!d.ok) return alert(d.error || 'Could not update stream');
     location.href = 'live.php?stream=' + (savedId || streamId);
   }
   document.getElementById('goLiveButton')?.addEventListener('click', () => control('go_live'));
-  document.getElementById('endLiveButton')?.addEventListener('click', async (event) => {
+  document.getElementById('endLiveButton')?.addEventListener('click', async (e) => {
     if (!confirm('End this stream? Viewers will be disconnected and chat will close.')) return;
-    const btn = event.currentTarget;
-    btn.disabled = true;
-    say('Ending stream...');
+    const btn = e.currentTarget; btn.disabled = true; say('Ending...');
     try { await control('end'); } finally { btn.disabled = false; }
   });
 
-  async function chatList() {
-    if (!streamId || !streamIsLive) return;
-    const log = document.getElementById('chatLog');
-    try {
-      const response = await fetch('live-api.php?action=chat_list&stream_id=' + streamId, { cache: 'no-store', credentials: 'same-origin' });
-      const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.error || 'Chat could not be loaded.');
-      if (data.status && data.status !== 'live') { location.reload(); return; }
-      const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-      if (!data.messages || !data.messages.length) {
-        const empty = document.createElement('div');
-        empty.className = 'chat-note';
-        empty.textContent = 'Be the first to chat.';
-        log.replaceChildren(empty);
-        return;
-      }
-      log.replaceChildren(...data.messages.map((row) => {
-        const color = colorFor(row.username);
-        const div = document.createElement('div');
-        div.className = 'chat-row';
-        const av = document.createElement('span');
-        av.className = 'chat-av';
-        av.style.background = color;
-        av.textContent = (row.username || '?').charAt(0).toUpperCase();
-        const text = document.createElement('div');
-        const name = document.createElement('b');
-        name.textContent = row.username;
-        name.style.color = color;
-        text.append(name);
-        if (row.vip) {
-          const badge = document.createElement('span');
-          badge.className = 'chat-vip';
-          badge.title = 'VIP - Premium member';
-          badge.innerHTML = VIP_SVG;
-          text.append(badge);
-        }
-        text.append(document.createTextNode(row.message));
-        if (row.vip) {
-          const ring = document.createElement('span');
-          ring.className = 'chat-ring';
-          ring.append(av);
-          div.append(ring, text);
-        } else {
-          div.append(av, text);
-        }
-        return div;
-      }));
-      if (atBottom) log.scrollTop = log.scrollHeight;
-    } catch (error) {
-      const notice = document.createElement('div');
-      notice.className = 'chat-note';
-      notice.textContent = error.message || 'Chat is temporarily unavailable.';
-      log.replaceChildren(notice);
-    }
-  }
-  if (chatForm) chatForm.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const input = chatForm.elements.message;
-    const sendButton = chatForm.querySelector('button[type="submit"]');
-    const message = input.value.trim();
-    if (!message) { input.focus(); return; }
-    sendButton.disabled = true;
-    const body = new URLSearchParams({ action: 'chat_send', stream_id: String(streamId), message: input.value, csrf: liveCsrf });
-    try {
-      const response = await fetch('live-api.php?action=chat_send', { method: 'POST', body, credentials: 'same-origin' });
-      const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.error || 'Could not send message.');
-      input.value = '';
-      input.focus();
-      await chatList();
-      const log = document.getElementById('chatLog'); log.scrollTop = log.scrollHeight;
-    } catch (error) {
-      alert(error.message || 'Could not send message.');
-    } finally {
-      sendButton.disabled = false;
-    }
-  });
-
-  async function heartbeat() {
-    if (!streamId) return;
-    const response = await fetch('live-api.php?action=heartbeat&stream_id=' + streamId, { cache: 'no-store', credentials: 'same-origin' });
-    const data = await response.json();
-    if (data.ok && data.status && data.status !== 'live' && streamIsLive) { location.reload(); return; }
-    if (data.ok) document.querySelectorAll('.js-viewers').forEach((el) => { el.textContent = Number(data.viewer_count).toLocaleString(); });
-  }
-  if (streamId) {
-    chatList();
-    heartbeat();
-    setInterval(chatList, 5000);
-    setInterval(heartbeat, 30000);
-  }
-
+  // ── YouTube auto-fill ──
   const ytFetch = document.getElementById('ytFetch');
   if (ytFetch && form) ytFetch.addEventListener('click', async () => {
-    const link = form.elements.stream_url.value.trim() || form.elements.thumbnail_url.value.trim();
-    if (!link) { say('Paste a YouTube link in Stream URL first.'); return; }
-    say('Asking YouTube...');
+    const link = form.elements.stream_url?.value?.trim() || form.elements.thumbnail_url?.value?.trim();
+    if (!link || isYtHome(link)) { say('Add the video or live link after youtube.com/ (for example https://www.youtube.com/watch?v=VIDEO_ID).'); form.elements.stream_url.focus(); return; }
+    say('Fetching from YouTube...');
     try {
-      const response = await fetch('live-api.php?action=yt_lookup&url=' + encodeURIComponent(link), { credentials: 'same-origin', cache: 'no-store' });
-      const data = await response.json();
-      if (!data.ok) { say(data.error || 'YouTube lookup failed.'); return; }
-      const v = data.video;
+      const r = await fetch('live-api.php?action=yt_lookup&url=' + encodeURIComponent(link), { credentials: 'same-origin', cache: 'no-store' });
+      const d = await r.json();
+      if (!d.ok) { say(d.error || 'YouTube lookup failed.'); return; }
+      const v = d.video;
       if (v.title) form.elements.title.value = v.title.slice(0, 160);
       if (v.description) form.elements.description.value = v.description.slice(0, 1000);
       if (v.thumbnail) form.elements.thumbnail_url.value = v.thumbnail;
       if (v.live_status === 'upcoming' && v.scheduled_start) {
-        const d = new Date(v.scheduled_start);
-        if (!isNaN(d)) { const p = (n) => String(n).padStart(2, '0'); form.elements.scheduled_at.value = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+        const dt = new Date(v.scheduled_start);
+        if (!isNaN(dt)) {
+          const p = n => String(n).padStart(2,'0');
+          form.elements.scheduled_at.value = dt.getFullYear() + '-' + p(dt.getMonth()+1) + '-' + p(dt.getDate()) + 'T' + p(dt.getHours()) + ':' + p(dt.getMinutes());
+        }
       }
-      say('Filled from YouTube' + (v.channel ? ' (' + v.channel + ')' : '') + '. Review, then Save stream.');
-    } catch (e) { say('YouTube lookup failed.'); }
+      say('Filled from YouTube. Review and Save.');
+    } catch { say('YouTube lookup failed.'); }
   });
 
-  const more = document.getElementById('lvMore'), desc = document.getElementById('lvDesc');
-  if (more && desc) more.addEventListener('click', () => {
-    const clamped = desc.classList.toggle('clamp');
-    more.textContent = clamped ? '...more' : 'Show less';
-  });
-  const share = document.getElementById('lvShare');
-  if (share) share.addEventListener('click', async () => {
-    const url = location.origin + location.pathname.replace(/[^/]*$/, '') + 'live.php?stream=' + streamId;
+  // ── Heartbeat (viewer counts) ──
+  async function heartbeat() {
+    if (!streamId) return;
     try {
-      if (navigator.share) { await navigator.share({ title: document.title, url }); return; }
-      await navigator.clipboard.writeText(url);
-      share.querySelector('span').textContent = 'Link copied';
-      setTimeout(() => { share.querySelector('span').textContent = 'Share'; }, 2000);
-    } catch (e) {}
-  });
+      const r = await fetch('live-api.php?action=heartbeat&stream_id=' + streamId, { cache: 'no-store', credentials: 'same-origin' });
+      const d = await r.json();
+      if (d.ok && d.status && d.status !== 'live' && streamIsLive) { location.reload(); return; }
+    } catch {}
+  }
+  if (streamId) {
+    heartbeat();
+    setInterval(heartbeat, 30000);
+  }
 })();
 </script>
 <?php vs_page_end(); ?>

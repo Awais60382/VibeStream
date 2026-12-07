@@ -1,8 +1,7 @@
 <?php
 /*
- * VibeStream admin panel - Notifications (admins only).
- * Shows every "I want Premium" request sent from the main site's Premium page,
- * with Give (approve) and Decline (reject) buttons. Put this file in the adminpanel folder.
+ * Admin notification route.
+ * The feed is shared with the main notifications page; legacy admin alert settings stay at ?tab=settings.
  */
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -11,8 +10,20 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once __DIR__ . '/admin-permissions.php';
 vs_admin_enforce_route();
 
-if (!isset($_SESSION['AdminSession']) && (!isset($_SESSION['role']) || strcasecmp((string)$_SESSION['role'], 'Admin') !== 0)) {
+if (empty($_SESSION['AdminSession']) && (!isset($_SESSION['role']) || strcasecmp((string)$_SESSION['role'], 'Admin') !== 0)) {
     echo "<script>alert('Access Denied: Administrator privileges required.'); window.location.href='../login.php';</script>";
+    exit;
+}
+
+if (empty($_SESSION['AdminSession'])) {
+    $_SESSION['AdminSession'] = trim((string)($_SESSION['username'] ?? '')) ?: 'Admin';
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && ($_GET['tab'] ?? '') !== 'settings') {
+    if (empty($_SESSION['username']) && !empty($_SESSION['AdminSession'])) {
+        $_SESSION['username'] = (string)$_SESSION['AdminSession'];
+    }
+    require __DIR__ . '/../notifications.php';
     exit;
 }
 
@@ -48,7 +59,7 @@ if ($hasDb) {
                 exit;
             }
             if (!hash_equals($csrf, (string)($_POST['csrf'] ?? ''))) {
-                header('Location: notifications.php?msg=expired');
+                header('Location: notifications.php?tab=settings&msg=expired#notifSettings');
                 exit;
             }
             $act = (string)($_POST['action'] ?? '');
@@ -60,7 +71,7 @@ if ($hasDb) {
                         echo json_encode(['ok' => false, 'error' => 'Could not find your account id.']);
                         exit;
                     }
-                    header('Location: notifications.php?msg=nouser');
+                    header('Location: notifications.php?tab=settings&msg=nouser#notifSettings');
                     exit;
                 }
                 $pdo->exec(
@@ -113,7 +124,7 @@ if ($hasDb) {
                     echo json_encode(['ok' => true]);
                     exit;
                 }
-                header('Location: notifications.php?msg=saved');
+                header('Location: notifications.php?tab=settings&msg=saved#notifSettings');
                 exit;
             }
             if ($act === 'approve' || $act === 'reject') {
@@ -121,7 +132,7 @@ if ($hasDb) {
                 if ($done) {
                     vs_admin_log($pdo, 'premium', ($act === 'approve' ? 'Gave Premium for' : 'Declined') . ' Premium request #' . (int)($_POST['id'] ?? 0));
                 }
-                header('Location: notifications.php?msg=' . ($done ? ($act === 'approve' ? 'given' : 'declined') : 'handled'));
+                header('Location: notifications.php?tab=settings&msg=' . ($done ? ($act === 'approve' ? 'given' : 'declined') : 'handled') . '#notifSettings');
                 exit;
             }
         }
@@ -385,8 +396,8 @@ if (function_exists('vs_print_styles')) {
       if (opening) { box.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
     });
 
-    // Arriving from the bell menu's gear icon (notifications.php#notifSettings) opens the settings
-    if (window.location.hash === '#notifSettings') { gear.click(); }
+    // Arriving from the bell menu's gear icon opens notification settings.
+    if (window.location.hash === '#notifSettings' || new URLSearchParams(window.location.search).get('tab') === 'settings') { gear.click(); }
 
     // No Save button: every switch saves itself
     form.addEventListener('submit', function (e) { e.preventDefault(); });

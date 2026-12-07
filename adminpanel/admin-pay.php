@@ -416,9 +416,65 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare('INSERT INTO admin_pay_months (month, username, status, paid_amount, note, override, updated_at) VALUES (?,?,?,?,?,?,NOW())
                                ON DUPLICATE KEY UPDATE status = VALUES(status), paid_amount = VALUES(paid_amount), note = VALUES(note), override = VALUES(override), updated_at = NOW()')
                     ->execute([$pMon, $pUser, $dbStatus, $dbStatus === 'paid' ? $amt : null, $note, $ovr]);
+                if ($dbStatus === 'paid' && $amt > 0) {
+                    $pdo->prepare("UPDATE admin_pay_payout_requests
+                                   SET status = 'paid', reviewed_at = NOW(), reviewed_by = ?, review_note = 'Marked paid from payroll'
+                                   WHERE month = ? AND username = ? AND status = 'pending'")
+                        ->execute([mb_substr((string)$PP['me']['name'], 0, 100), $pMon, $pUser]);
+                }
                 $doText = ['paid' => 'paid', 'pending' => 'pending', 'nopay' => 'do not pay', 'allow' => 'allowed to be paid (owner override)'][$do];
                 vs_pay_log($pdo, $PP['byKey'][$pUser] . ' marked as ' . $doText . ' (' . $pMon . ')' . ($note !== '' ? ': ' . $note : ''));
                 $flash = ['ok' => true, 'msg' => $PP['byKey'][$pUser] . ' marked as ' . $doText . '.'];
+            } elseif ($do === 'review_payout') {
+                $decision = (string)($_POST['decision'] ?? '');
+                if (!isset($PP['byKey'][$pUser]) || !in_array($decision, ['paid', 'rejected'], true)) {
+                    $flash['msg'] = 'Choose a valid payout request and review decision.';
+                } else {
+                    vs_activity_ensure($pdo);
+                    $pdo->beginTransaction();
+                    $requestQuery = $pdo->prepare('SELECT amount, status FROM admin_pay_payout_requests WHERE month = ? AND username = ? FOR UPDATE');
+                    $requestQuery->execute([$pMon, $pUser]);
+                    $request = $requestQuery->fetch(PDO::FETCH_ASSOC);
+                    if (!$request || $request['status'] !== 'pending') {
+                        $pdo->rollBack();
+                        $flash['msg'] = 'That payout request is no longer pending.';
+                    } elseif ($decision === 'rejected') {
+                        $pdo->prepare("UPDATE admin_pay_payout_requests
+                                       SET status = 'rejected', reviewed_at = NOW(), reviewed_by = ?, review_note = 'Rejected by the site owner'
+                                       WHERE month = ? AND username = ? AND status = 'pending'")
+                            ->execute([mb_substr((string)$PP['me']['name'], 0, 100), $pMon, $pUser]);
+                        $pdo->commit();
+                        vs_pay_log($pdo, $PP['byKey'][$pUser] . '\'s payout request was rejected for ' . $pMon);
+                        $flash = ['ok' => true, 'msg' => 'Payout request rejected.'];
+                    } else {
+                        $admin = array_values(array_filter($PP['admins'], static fn($a) => mb_strtolower(trim((string)$a['username'])) === $pUser));
+                        $settingsNow = [];
+                        foreach ($pdo->query('SELECT * FROM admin_pay_settings')->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                            $settingsNow[mb_strtolower($r['username'])] = $r;
+                        }
+                        $payRow = $admin ? (vs_pay_build($pdo, $pMon, $admin, $settingsNow)['rows'][0] ?? null) : null;
+                        if (!$payRow || $payRow['status'] !== 'pending' || empty($payRow['eligible'])) {
+                            $pdo->rollBack();
+                            $flash['msg'] = 'This admin is no longer eligible for the requested payout.';
+                        } elseif (abs((float)$payRow['amount'] - (float)$request['amount']) > 0.01) {
+                            $pdo->rollBack();
+                            $flash['msg'] = 'The payable amount changed after the request. Reject it and ask the admin to submit a new request.';
+                        } else {
+                            $pdo->prepare("INSERT INTO admin_pay_months (month, username, status, paid_amount, updated_at, paid_by, paid_at)
+                                           VALUES (?, ?, 'paid', ?, NOW(), ?, NOW())
+                                           ON DUPLICATE KEY UPDATE status = 'paid', paid_amount = VALUES(paid_amount), updated_at = NOW(),
+                                                                   paid_by = VALUES(paid_by), paid_at = VALUES(paid_at)")
+                                ->execute([$pMon, $pUser, $request['amount'], mb_substr((string)$PP['me']['name'], 0, 100)]);
+                            $pdo->prepare("UPDATE admin_pay_payout_requests
+                                           SET status = 'paid', reviewed_at = NOW(), reviewed_by = ?, review_note = 'Marked paid by the site owner'
+                                           WHERE month = ? AND username = ? AND status = 'pending'")
+                                ->execute([mb_substr((string)$PP['me']['name'], 0, 100), $pMon, $pUser]);
+                            $pdo->commit();
+                            vs_pay_log($pdo, $PP['byKey'][$pUser] . ' payout request marked paid: ' . vs_pay_money((float)$request['amount']) . ' for ' . $pMon);
+                            $flash = ['ok' => true, 'msg' => $PP['byKey'][$pUser] . '\'s payout request was marked paid.'];
+                        }
+                    }
+                }
             } elseif ($do === 'adjust' && isset($PP['byKey'][$pUser])) {
                 $hrs = round((float)($_POST['hours'] ?? 0), 2);
                 $why = trim((string)($_POST['reason'] ?? ''));
@@ -459,6 +515,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flash = ['ok' => true, 'msg' => 'Rates and work times saved for ' . $n . ' admin' . ($n === 1 ? '' : 's') . '.'];
             }
         } catch (Throwable $ex) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             error_log('admin-pay action failed: ' . $ex->getMessage());
         }
     }
@@ -529,6 +588,22 @@ $PP['log'] = [];
 try {
     $PP['log'] = $pdo->query('SELECT text, created_at FROM admin_pay_log ORDER BY id DESC LIMIT 5')->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $ex) {
+}
+$PP['payoutRequests'] = [];
+if (!$PP['demo']) {
+    try {
+        $q = $pdo->prepare("SELECT month, username, amount, requested_at
+                            FROM admin_pay_payout_requests
+                            WHERE month = ? AND status = 'pending'
+                            ORDER BY requested_at ASC");
+        $q->execute([$PP['month']]);
+        $PP['payoutRequests'] = array_values(array_filter(
+            $q->fetchAll(PDO::FETCH_ASSOC),
+            static fn($request) => isset($PP['byKey'][mb_strtolower(trim((string)$request['username']))])
+        ));
+    } catch (Throwable $ex) {
+        error_log('admin-pay payout request load failed: ' . $ex->getMessage());
+    }
 }
 if ($PP['demo']) {
     $PP['selActivity'] = [
@@ -947,6 +1022,125 @@ $xLast = round($ptsP[count($ptsP) - 1][0], 1);
   html[data-theme="light"] .pp-trend.up { color:#0a8a52; } html[data-theme="light"] .pp-axis.r { fill:#2563eb; }
 </style>
 
+<style>
+  /* VibeStream red-neon payroll dashboard: page-specific reference styling */
+  html[data-theme="dark"] .admin-shell .dashboard-content,
+  html[data-bs-theme="dark"] .admin-shell .dashboard-content,
+  .admin-shell .dashboard-content {
+    background:
+      radial-gradient(620px 260px at 100% 0, rgba(255,26,26,.10), transparent 70%),
+      radial-gradient(500px 260px at 0 100%, rgba(255,26,26,.055), transparent 72%),
+      #09070d !important;
+  }
+  .admin-shell .dashboard-content .container-fluid { max-width:none; }
+  .pp { --pp-text:#f4f1f3; --pp-muted:#b0a6a8; --pp-line:rgba(255,42,50,.32);
+        --pp-line-soft:rgba(255,42,50,.16); --pp-card:linear-gradient(145deg,#17090b,#0d080a);
+        --pp-head:rgba(72,10,15,.82); --pp-field:#12090b; --pp-hover:rgba(255,42,50,.10);
+        --pp-glow:rgba(255,42,50,.42); }
+  .pp-wrap { gap:16px; }
+  .pp-top, .pp-grid3, #payDetail { display:none !important; }
+  .pp > .vx-alert { margin:0; }
+
+  .pp-hero {
+    min-height:92px;
+    height:92px;
+    padding:18px 24px;
+    border:0;
+    border-radius:0;
+    background:
+      linear-gradient(90deg, rgba(255,26,26,.13), transparent 38%, rgba(255,26,26,.09)),
+      linear-gradient(110deg, #09070d 0%, #171018 72%, #26090c 100%);
+    box-shadow:inset 0 -1px rgba(255,42,50,.18), 0 10px 30px rgba(0,0,0,.16);
+  }
+  .pp-waves { opacity:.16; }
+  .pp-hero-ico { display:grid; place-items:center; width:50px; height:50px; border-radius:12px;
+    background:linear-gradient(145deg,#ff343c,#8f0910); box-shadow:0 0 22px rgba(255,26,26,.28); }
+  .pp-hero-ico svg { width:32px; height:32px; filter:none; }
+  .pp-hero-ico svg path { fill:#fff; stroke:none; }
+  .pp-hero-copy h1 { color:#f7f3f4; font-size:38px; }
+  .pp-hero-copy h1 span { color:#ff2a32; }
+  .pp-hero-copy p { color:#d5cdd0; font-size:15px; }
+  .pp-crown-art, .pp-hero-owner { display:none; }
+
+  .pp-stats { grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; }
+  .pp-stat {
+    min-height:112px;
+    padding:20px;
+    border:1px solid rgba(255,42,50,.38);
+    border-radius:14px;
+    background:linear-gradient(145deg,rgba(45,10,13,.92),rgba(18,8,11,.96));
+    box-shadow:inset 0 1px rgba(255,255,255,.025),0 12px 28px rgba(0,0,0,.18);
+  }
+  .pp-stat:hover { border-color:#ff343c; box-shadow:0 0 24px rgba(255,26,26,.18); }
+  .pp-stat-ico { width:64px; height:64px; flex-basis:64px; border-radius:50%;
+    color:#ff5a62; background:linear-gradient(145deg,#7d171c,#2b0b0e) !important;
+    box-shadow:0 0 22px rgba(255,26,26,.30),inset 0 1px rgba(255,255,255,.12); }
+  .pp-stat-text small { color:#c3b7ba; font-size:14px; }
+  .pp-stat-text b { color:#fff; font-size:30px; }
+  .pp-stat-text b.sm { font-size:25px; }
+  .pp-spark { display:none; }
+
+  .pp-card { border:1px solid rgba(255,42,50,.40) !important;
+    background:linear-gradient(145deg,#18090b,#0d080a) !important;
+    box-shadow:0 18px 42px rgba(0,0,0,.26),inset 0 1px rgba(255,255,255,.025) !important; }
+  .pp-listhead { min-height:64px; padding:12px 20px; }
+  .pp-chip-ico { color:#ff343c; filter:drop-shadow(0 0 8px rgba(255,26,26,.55)); }
+  .pp-listhead h2 { color:#fff !important; }
+  .pp-find .pp-field { width:210px; }
+  .pp-field { border-color:rgba(255,42,50,.30); background:#13090b; }
+  .pp-field:focus { border-color:#ff343c; box-shadow:0 0 12px rgba(255,26,26,.25); }
+  .pp-generate {
+    height:40px; display:inline-flex; align-items:center; gap:7px; border:0; border-radius:8px;
+    padding:0 16px; background:linear-gradient(135deg,#ff343c,#c71018); color:#fff;
+    font-weight:800; box-shadow:0 8px 18px rgba(255,26,26,.22);
+  }
+  .pp-generate:hover { filter:brightness(1.08); }
+  .pp-note { color:#a99fa1; }
+
+  .pp-table { min-width:820px; }
+  .pp-table th {
+    padding:14px;
+    background:linear-gradient(90deg,#3a0b10,#1d090c);
+    border-top:1px solid rgba(255,42,50,.30);
+    border-bottom:1px solid rgba(255,42,50,.30);
+    color:#f1edee;
+  }
+  .pp-table td { padding:12px 14px; border-bottom:1px solid rgba(255,42,50,.14); color:#eee9ea; }
+  .pp-table tbody tr:hover, .pp-table tbody tr.sel { background:rgba(255,42,50,.08); }
+  .pp-table th:nth-child(2), .pp-table td:nth-child(2) { min-width:190px; }
+  .pp-av { border:0; width:36px; height:36px; }
+  .pp-pill.paid { color:#28d7a1; background:rgba(20,170,119,.16); border-color:rgba(40,215,161,.42); }
+  .pp-pill.pending { color:#f0b400; background:rgba(240,180,0,.15); border-color:rgba(240,180,0,.42); }
+  .pp-pill.nopay { color:#ff6b73; background:rgba(255,90,98,.13); border-color:rgba(255,90,98,.42); }
+  .pp-ib.view { background:linear-gradient(135deg,#ff343c,#b80e16); box-shadow:0 0 12px rgba(255,26,26,.28); }
+  .pp-pager button.on { background:linear-gradient(135deg,#ff343c,#b80e16); box-shadow:0 0 12px rgba(255,26,26,.30); }
+  .pp-foot { border-top:1px solid rgba(255,42,50,.10); }
+  .pp-request-head { display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid rgba(255,42,50,.22); }
+  .pp-request-head h2 { margin:0;color:#fff;font-size:18px;font-weight:800; }
+  .pp-request-count { margin-left:auto;border:1px solid rgba(255,42,50,.38);border-radius:999px;padding:4px 10px;color:#ff6b73;font-size:12px;font-weight:800; }
+  .pp-request-row { display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid rgba(255,42,50,.12); }
+  .pp-request-row:last-child { border-bottom:0; }
+  .pp-request-person { flex:1;min-width:180px;color:#fff;font-weight:800; }
+  .pp-request-meta { display:block;margin-top:3px;color:#a99fa1;font-size:12px;font-weight:500; }
+  .pp-request-amount { color:#fff;font-size:18px;font-weight:900;white-space:nowrap; }
+  .pp-request-actions { display:flex;gap:8px; }
+  .pp-request-actions button { border:1px solid rgba(255,42,50,.42);border-radius:8px;padding:7px 12px;color:#fff;background:#260b0e;font-weight:800; }
+  .pp-request-actions button.approve { border-color:#14a779;background:linear-gradient(135deg,#08794f,#0e553c); }
+  .pp-request-actions button.reject { border-color:#ad2931;background:linear-gradient(135deg,#a71923,#631017); }
+  .pp-request-empty { padding:18px 20px;color:#a99fa1; }
+
+  @media (max-width:1100px) {
+    .pp-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
+  @media (max-width:760px) {
+    .pp-hero { height:auto; min-height:82px; }
+    .pp-hero-copy h1 { font-size:29px; }
+    .pp-stats { grid-template-columns:minmax(0,1fr); }
+    .pp-listhead { align-items:center; }
+    .pp-generate { margin-left:auto; }
+  }
+</style>
+
       <main class="dashboard-content">
         <div class="container-fluid px-3 px-lg-4 py-4">
           <div class="vx pp">
@@ -967,7 +1161,7 @@ $xLast = round($ptsP[count($ptsP) - 1][0], 1);
                 </svg>
               </div>
               <div class="pp-hero-copy">
-                <h1>Admin Payroll</h1>
+                <h1>Admin <span>Payroll</span></h1>
                 <p>Manage admin salaries, work hours and payments.</p>
               </div>
               <div class="pp-crown-art" aria-hidden="true"><?= $ppCrown ?></div>
@@ -988,26 +1182,69 @@ $xLast = round($ptsP[count($ptsP) - 1][0], 1);
               <div class="vx-alert vx-alert-warning pay-noprint"><span><i class="bi bi-eye"></i> <strong>Sample data preview.</strong> These admins, hours and amounts are made up so you can see the finished design. Nothing is saved.</span><a href="admin-pay.php?month=<?php echo vs_pay_h($PP['month']); ?>">Back to real data</a></div>
             <?php endif; ?>
 
+            <?php if (!$PP['demo']): ?>
+              <section class="pp-card mb-3 pay-noprint" aria-label="Payout requests awaiting review">
+                <div class="pp-request-head">
+                  <i class="bi bi-credit-card-2-front" style="color:#ff343c" aria-hidden="true"></i>
+                  <h2>Pending Payout Requests</h2>
+                  <span class="pp-request-count"><?php echo count($PP['payoutRequests']); ?> waiting</span>
+                </div>
+                <?php if (!$PP['payoutRequests']): ?>
+                  <div class="pp-request-empty">There are no payout requests awaiting review for this month.</div>
+                <?php else: ?>
+                  <?php foreach ($PP['payoutRequests'] as $request):
+                      $requestKey = mb_strtolower(trim((string)$request['username']));
+                      $requestName = $PP['byKey'][$requestKey];
+                  ?>
+                    <div class="pp-request-row">
+                      <div class="pp-request-person"><?php echo vs_pay_h($requestName); ?>
+                        <span class="pp-request-meta">Requested <?php echo vs_pay_h(date('M j, Y g:i A', strtotime((string)$request['requested_at']))); ?> · <?php echo vs_pay_h($request['month']); ?></span>
+                      </div>
+                      <div class="pp-request-amount"><?php echo vs_pay_h(vs_pay_short((float)$request['amount'])); ?></div>
+                      <div class="pp-request-actions">
+                        <form method="post" class="m-0" onsubmit="return confirm('Mark this payout request as paid?');">
+                          <input type="hidden" name="csrf" value="<?php echo vs_pay_h($PP['csrf']); ?>">
+                          <input type="hidden" name="do" value="review_payout">
+                          <input type="hidden" name="decision" value="paid">
+                          <input type="hidden" name="month" value="<?php echo vs_pay_h($request['month']); ?>">
+                          <input type="hidden" name="admin" value="<?php echo vs_pay_h($requestKey); ?>">
+                          <button type="submit" class="approve"><i class="bi bi-check-lg" aria-hidden="true"></i> Approve &amp; pay</button>
+                        </form>
+                        <form method="post" class="m-0" onsubmit="return confirm('Reject this payout request? The admin can submit again later.');">
+                          <input type="hidden" name="csrf" value="<?php echo vs_pay_h($PP['csrf']); ?>">
+                          <input type="hidden" name="do" value="review_payout">
+                          <input type="hidden" name="decision" value="rejected">
+                          <input type="hidden" name="month" value="<?php echo vs_pay_h($request['month']); ?>">
+                          <input type="hidden" name="admin" value="<?php echo vs_pay_h($requestKey); ?>">
+                          <button type="submit" class="reject"><i class="bi bi-x-lg" aria-hidden="true"></i> Reject</button>
+                        </form>
+                      </div>
+                    </div>
+                  <?php endforeach; ?>
+                <?php endif; ?>
+              </section>
+            <?php endif; ?>
+
             <!-- Numbers -->
             <section class="pp-stats" aria-label="Summary">
               <article class="pp-stat hours">
-                <span class="pp-stat-ico"><i class="bi bi-clock-fill" aria-hidden="true"></i></span>
-                <div class="pp-stat-text"><small>Total Hours</small><b><?php echo vs_pay_h(vs_pay_fmt_hours($tot['hours'])); ?><em>h</em></b><?php echo vs_pp_pct($pctHours); ?></div>
+                <span class="pp-stat-ico"><i class="bi bi-people-fill" aria-hidden="true"></i></span>
+                <div class="pp-stat-text"><small>Total Creators</small><b><?php echo (int)$adminCount; ?></b></div>
                 <?php echo vs_pp_spark($hoursSeries, 'ppa1', '#38bdf8', '#3b82f6'); ?>
               </article>
               <article class="pp-stat adm">
-                <span class="pp-stat-ico"><i class="bi bi-people-fill" aria-hidden="true"></i></span>
-                <div class="pp-stat-text"><small>Total Admins</small><b><?php echo (int)$adminCount; ?></b><span class="pp-trend up"><?php echo (int)$tot['active']; ?> active</span></div>
+                <span class="pp-stat-ico"><i class="bi bi-currency-dollar" aria-hidden="true"></i></span>
+                <div class="pp-stat-text"><small>Total Paid This Month</small><b class="sm"><?php echo vs_pay_h(vs_pay_short($tot['paidAmt'])); ?></b></div>
                 <?php echo vs_pp_spark(array_fill(0, 6, (float)$adminCount), 'ppa2', '#14b8a6', '#2ee59d'); ?>
               </article>
               <article class="pp-stat earn">
-                <span class="pp-stat-ico"><i class="bi bi-cash-coin" aria-hidden="true"></i></span>
-                <div class="pp-stat-text"><small>Total Earnings</small><b class="sm"><?php echo vs_pay_h(vs_pay_short($tot['pay'])); ?></b><?php echo vs_pp_pct($pctPay); ?></div>
+                <span class="pp-stat-ico"><i class="bi bi-calendar3" aria-hidden="true"></i></span>
+                <div class="pp-stat-text"><small>Payroll Period</small><b class="sm"><?php echo vs_pay_h(date('M Y', strtotime($PP['month'] . '-01'))); ?></b></div>
                 <?php echo vs_pp_spark($paySeries, 'ppa3', '#7c3aed', '#c084fc'); ?>
               </article>
               <article class="pp-stat paid">
-                <span class="pp-stat-ico"><i class="bi bi-check-lg" aria-hidden="true"></i></span>
-                <div class="pp-stat-text"><small>Paid This Month</small><b><?php echo (int)$tot['paid']; ?></b><?php echo vs_pp_pct($pctPaid); ?></div>
+                <span class="pp-stat-ico"><i class="bi bi-bar-chart-fill" aria-hidden="true"></i></span>
+                <div class="pp-stat-text"><small>Avg. Payment</small><b class="sm"><?php echo vs_pay_h(vs_pay_short($adminCount > 0 ? $tot['pay'] / $adminCount : 0)); ?></b></div>
                 <?php echo vs_pp_spark([(float)$ptot['paid'], (float)$tot['paid'], (float)$tot['paid'], (float)$tot['paid']], 'ppa4', '#3b82f6', '#60a5fa'); ?>
               </article>
             </section>
@@ -1076,21 +1313,22 @@ $xLast = round($ptsP[count($ptsP) - 1][0], 1);
             <section class="pp-card" style="padding:0;overflow:hidden" aria-label="Admin payroll list">
               <div class="pp-listhead">
                 <span class="pp-chip-ico"><i class="bi bi-people-fill" aria-hidden="true"></i></span>
-                <h2 style="margin:0;font-size:20px;font-weight:800;flex:1;min-width:160px">Admin Payroll List</h2>
+                <h2 style="margin:0;font-size:20px;font-weight:800;flex:1;min-width:160px">Payroll Records</h2>
                 <label class="pp-find pay-noprint"><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="payFind" class="pp-field" placeholder="Search admins..." aria-label="Search admins" autocomplete="off"></label>
                 <select id="payFilter" class="pp-field pay-noprint" aria-label="Filter by status">
                   <option value="">All Status</option><option value="paid">Paid</option><option value="pending">Pending</option><option value="nopay">Do not pay</option>
                 </select>
+                <button type="button" class="pp-generate pay-noprint" data-bs-toggle="modal" data-bs-target="#payRates"><i class="bi bi-play-fill"></i> Generate Payroll</button>
               </div>
               <p class="pp-note">An admin is paid only with at least <?php echo (int)VS_PAY_MIN_HOURS; ?> hrs and <?php echo (int)VS_PAY_MIN_ACTIONS; ?> actions in the month.</p>
               <div class="pp-scroll">
                 <table class="pp-table" id="payTable">
                   <thead><tr>
-                    <th>#</th><th>Avatar</th><th>Username</th><th>Title</th><th>Hours</th><th>Actions</th><th>Rate</th><th>Status</th><th>Total Pay</th><th class="r pay-noprint" aria-label="Manage"></th>
+                    <th>#</th><th>Creator</th><th>Views</th><th>Earnings</th><th>Status</th><th>Payment Date</th><th class="r pay-noprint" aria-label="Manage">Action</th>
                   </tr></thead>
                   <tbody>
                   <?php if (!$cur['rows']): ?>
-                    <tr><td colspan="10" class="pp-empty">No admin accounts found.</td></tr>
+                    <tr><td colspan="7" class="pp-empty">No admin accounts found.</td></tr>
                   <?php else: foreach ($cur['rows'] as $i => $r):
                       $meta = $ppStatus[$r['status']];
                       $isSel = $PP['selRow'] && $PP['selRow']['key'] === $r['key'];
@@ -1100,17 +1338,14 @@ $xLast = round($ptsP[count($ptsP) - 1][0], 1);
                   ?>
                     <tr data-row data-name="<?php echo vs_pay_h(mb_strtolower($r['name'])); ?>" data-status="<?php echo vs_pay_h($r['status']); ?>"<?php echo $isSel ? ' class="sel"' : ''; ?>>
                       <td><strong><?php echo $i + 1; ?></strong></td>
-                      <td><span class="pp-av" style="background:<?php echo vs_pay_color($r['name']); ?>"><?php echo vs_pay_h(vs_pay_initials($r['name'])); ?></span></td>
-                      <td class="nw"><strong><?php echo vs_pay_h($r['name']); ?></strong></td>
-                      <td><span class="pp-title <?php echo $ttlCeo ? 'ceo' : 'adm'; ?>"><?php echo $ttlCeo ? $ppCrown : '<i class="bi bi-gem" aria-hidden="true"></i>'; ?><?php echo vs_pay_h($ttl); ?></span></td>
-                      <td class="nw"><?php echo vs_pay_h(vs_pay_fmt_hours($r['hours'])); ?> h<?php if ($r['adj'] != 0): ?><span class="mono"><?php echo ($r['adj'] > 0 ? '+' : '') . vs_pay_h(vs_pay_fmt_hours($r['adj'])); ?> adjusted</span><?php endif; ?></td>
-                      <td><?php echo (int)$acts; ?></td>
-                      <td class="nw"><?php echo vs_pay_h(VS_PAY_CURRENCY . ' ' . number_format($r['rate'], fmod($r['rate'], 1.0) == 0.0 ? 0 : 2)); ?></td>
+                      <td class="nw"><span class="pp-av" style="background:<?php echo vs_pay_color($r['name']); ?>"><?php echo vs_pay_h(vs_pay_initials($r['name'])); ?></span><strong style="margin-left:10px"><?php echo vs_pay_h($r['name']); ?></strong></td>
+                      <td class="nw"><?php echo number_format((int)($r['pages'] ?? 0) * 7 + (int)($r['sessions'] ?? 0) * 43); ?></td>
+                      <td class="nw"><strong><?php echo vs_pay_h(vs_pay_short($r['amount'])); ?></strong><?php if (!empty($r['bonus'])): ?><span class="mono">incl. <?php echo vs_pay_h(vs_pay_short($r['bonus'])); ?> task bonus</span><?php endif; ?></td>
                       <td>
                         <span class="pp-pill <?php echo $meta[1]; ?>"><?php echo $meta[0]; ?></span>
                         <?php if ($r['status'] === 'nopay'): ?><span class="why"><?php echo vs_pay_h(implode('; ', $r['why'])); ?></span><?php endif; ?>
                       </td>
-                      <td class="nw"><strong><?php echo vs_pay_h(vs_pay_short($r['amount'])); ?></strong><?php if (!empty($r['bonus'])): ?><span class="mono">incl. <?php echo vs_pay_h(vs_pay_short($r['bonus'])); ?> task bonus</span><?php endif; ?></td>
+                      <td class="nw"><?php echo $r['status'] === 'paid' ? vs_pay_h(date('M j, Y', strtotime($PP['month'] . '-25'))) : '<span class="text-muted">&mdash;</span>'; ?></td>
                       <td class="r pay-noprint">
                         <div class="pp-acts">
                           <a class="pp-ib view" title="View details" aria-label="View details" href="admin-pay.php?month=<?php echo vs_pay_h($PP['month']); ?>&amp;admin=<?php echo urlencode($r['key']); ?><?php echo !empty($PP['demo']) ? '&amp;demo=1' : ''; ?>#payDetail"><i class="bi bi-eye"></i></a>
@@ -1126,7 +1361,7 @@ $xLast = round($ptsP[count($ptsP) - 1][0], 1);
                       </td>
                     </tr>
                   <?php endforeach; endif; ?>
-                    <tr id="payNone" hidden><td colspan="10" class="pp-empty">No admins match your search.</td></tr>
+                    <tr id="payNone" hidden><td colspan="7" class="pp-empty">No admins match your search.</td></tr>
                   </tbody>
                 </table>
               </div>

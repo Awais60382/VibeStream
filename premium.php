@@ -201,6 +201,265 @@ html body .pm-history h2{text-shadow:0 0 12px rgba(var(--nx-violet-rgb),.5)}
 html body .pm-hrow{border-top:1px solid rgba(var(--nx-violet-rgb),.28)}
 html body .pm-hrow a{color:var(--nx-cyan-ink);text-shadow:0 0 10px rgba(var(--nx-cyan-rgb),.5)}
 @media (prefers-reduced-motion:reduce){html body .pm-plan,html body .pm-btn,html body .pm-toggle button{transition:none}html body .pm-plan:hover,html body .pm-btn:hover{transform:none}}
+
+/* Black and red theme */
+html:not([data-theme="light"]){
+  --bg:#080808;--surface:#101010;--surface-2:#181818;--surface-3:#222;
+  --text:#f5f5f5;--muted:#aaa;--border:#3d1a1d;
+  --accent:#e50914;--accent-hover:#321014;--accent-soft:rgba(229,9,20,.18);--blue:#ef233c;
+  --neon-cyan:#ff3948;--neon-pink:#e50914;--neon-violet:#9f101a;
+  --nx-cyan:#ff3948;--nx-pink:#e50914;--nx-violet:#9f101a;
+  --nx-cyan-rgb:255,57,72;--nx-pink-rgb:229,9,20;--nx-violet-rgb:159,16,26;
+  --nx-cyan-ink:#ff626d;--nx-pink-ink:#ff626d;
+  --nx-text:#f5f5f5;--nx-card:rgba(17,17,17,.96);--nx-solid:#111;--nx-field:#090909;
+  --nx-nav:#080808;--nx-side:linear-gradient(180deg,#111,#080808);
+  --nx-track:#080808;--nx-sun:#ff4652;--nx-active:#fff;--nx-backdrop:rgba(0,0,0,.84);
+  --nx-page:radial-gradient(900px 480px at 8% -8%,rgba(229,9,20,.10),transparent 70%),radial-gradient(800px 420px at 100% 0,rgba(159,16,26,.12),transparent 70%),#080808;
+}
+html[data-theme="light"]{
+  --bg:#f7f5f5;--surface:#fff;--surface-2:#f3eeee;--surface-3:#eadfe0;
+  --text:#191516;--muted:#675b5d;--border:#e0c6c8;
+  --accent:#d91020;--accent-hover:#f2e5e6;--accent-soft:rgba(217,16,32,.12);--blue:#d91020;
+  --neon-cyan:#e51b2b;--neon-pink:#d91020;--neon-violet:#9f101a;
+  --nx-cyan:#e51b2b;--nx-pink:#d91020;--nx-violet:#9f101a;
+  --nx-cyan-rgb:229,27,43;--nx-pink-rgb:217,16,32;--nx-violet-rgb:159,16,26;
+  --nx-cyan-ink:#c6101d;--nx-pink-ink:#c6101d;
+  --nx-text:#191516;--nx-card:#fff;--nx-solid:#fff;--nx-field:#fff;
+  --nx-nav:rgba(255,255,255,.94);--nx-side:linear-gradient(180deg,#fff,#f7f2f2);
+  --nx-track:#eee5e6;--nx-sun:#b70e1a;--nx-active:#191516;--nx-backdrop:rgba(25,10,12,.58);
+  --nx-page:radial-gradient(900px 480px at 8% -8%,rgba(217,16,32,.08),transparent 70%),radial-gradient(800px 420px at 100% 0,rgba(159,16,26,.08),transparent 70%),#f7f5f5;
+}
+html body .pm-hero{border-color:rgba(255,57,72,.72);background:radial-gradient(ellipse at 2% 5%,rgba(229,9,20,.34),transparent 34%),radial-gradient(ellipse at 80% 100%,rgba(145,0,14,.32),transparent 52%),linear-gradient(108deg,#090909 0%,#1b080a 52%,#090909 100%);box-shadow:0 12px 32px -18px rgba(229,9,20,.65),0 0 26px -16px rgba(159,16,26,.75)}
+html body .pm-badge{border-color:#ff3948;color:#ff5260;background:rgba(0,0,0,.55)}
+html body .pm-hero h1 b{color:#ff3948}
+html body .pm-perks li{border-color:rgba(255,80,92,.42)}
+html body .pm-status{background:radial-gradient(260px 130px at 0 0,rgba(229,9,20,.16),transparent 75%),linear-gradient(120deg,#101010,#18090b);border-color:rgba(255,57,72,.42);box-shadow:0 12px 30px -22px rgba(229,9,20,.65),inset 0 0 22px -18px #e50914}
+html body .pm-status-icon{border-color:rgba(255,80,92,.5);background:linear-gradient(145deg,rgba(229,9,20,.2),rgba(229,9,20,.06));color:#ff4652;box-shadow:0 0 18px -8px rgba(229,9,20,.8)}
+html body .pm-status-eyebrow{color:#ff626d}
+html body .pm-toggle{border-color:rgba(255,57,72,.48);background:#101010;box-shadow:0 5px 22px -14px #e50914;color:#f5f5f5}
+html body .pm-toggle button[aria-pressed=true]{background:linear-gradient(100deg,#e50914,#9f101a);color:#fff}
+html body .pm-chip{background:#ff3948;color:#fff}
+html body .pm-plan{border-color:rgba(255,57,72,.36);background:linear-gradient(145deg,#171717,#0a0a0a);box-shadow:0 10px 24px -20px rgba(229,9,20,.55);color:#f5f5f5}
+html body .pm-plan h2{color:#fff;text-shadow:0 0 12px rgba(229,9,20,.42)}
+html body .pm-plan li:before{border-color:#ff3948}
+html body .pm-plan.pm-pro{border-color:#e50914;background:radial-gradient(circle at 80% 25%,rgba(229,9,20,.24),transparent 52%),linear-gradient(145deg,#251012,#111 75%);box-shadow:0 0 20px -4px rgba(229,9,20,.65),inset 0 0 18px -10px #e50914}
+html body .pm-plan.pm-plus{border-color:#a9111c;background:linear-gradient(145deg,#241012,#100b0b);box-shadow:0 0 22px -7px rgba(169,17,28,.72)}
+html body .pm-popular{background:#e50914;color:#fff}
+html body .pm-vip-chip{background:linear-gradient(90deg,#e50914,#9f101a);color:#fff}
+html body .pm-btn{background:linear-gradient(90deg,#ff3948,#c70d1a);color:#fff;box-shadow:0 5px 16px -10px rgba(229,9,20,.85)}
+html body .pm-btn.pm-btn-plus{background:linear-gradient(90deg,#c70d1a,#780a12);color:#fff}
+html body .pm-btn:disabled,html body .pm-btn.pm-btn-plus:disabled{background:#292929;color:#aaa;box-shadow:none}
+html body .pm-btn:focus-visible,html body .pm-toggle button:focus-visible,html body .pm-status button:focus-visible,html body .pm-rewards-link:focus-visible{outline-color:#ff3948}
+html body .pm-rewards{border-color:#d91020;background:radial-gradient(ellipse at 4% 100%,rgba(229,9,20,.2),transparent 34%),linear-gradient(105deg,#10090a,#1a0b0d 56%,#10090a);box-shadow:0 0 25px -5px rgba(217,16,32,.55),inset 0 0 24px -15px #e50914;color:#fff}
+html body .pm-rewards p{color:#e6dfe0}
+html body .pm-reward-perk{border-color:rgba(255,80,92,.45)}
+html body .pm-rewards-link{background:linear-gradient(90deg,#e50914,#a50b16);color:#fff}
+html body .pm-trust{border-color:rgba(255,57,72,.32);background:rgba(15,10,11,.88);color:#f5f5f5}
+html body .pm-trust span{border-color:rgba(255,57,72,.4)}
+html body .pm-modal{background:var(--nx-backdrop)}
+html body .pm-box{border-color:rgba(255,57,72,.6);box-shadow:0 0 36px -6px rgba(229,9,20,.38),0 0 70px -24px rgba(159,16,26,.55)}
+html body .pm-box input{border-color:rgba(255,57,72,.45);box-shadow:0 0 10px -2px rgba(229,9,20,.25)}
+html body .pm-box input:focus{border-color:#ff3948;box-shadow:0 0 0 1px #ff3948,0 0 20px rgba(229,9,20,.4)}
+html body .pm-toast{border-color:rgba(255,57,72,.6);box-shadow:0 0 24px -4px rgba(229,9,20,.42)}
+html body .pm-hrow{border-top-color:rgba(255,57,72,.28)}
+html body .pm-hrow a{color:#ff5260;text-shadow:0 0 10px rgba(229,9,20,.35)}
+html[data-theme="light"] body .pm-plan{background:linear-gradient(145deg,#fff,#f8f2f3);color:#191516}
+html[data-theme="light"] body .pm-plan h2{color:#191516}
+html[data-theme="light"] body .pm-plan.pm-pro{background:radial-gradient(circle at 80% 25%,rgba(217,16,32,.12),transparent 52%),linear-gradient(145deg,#fff,#f8eeee);box-shadow:0 0 20px -4px rgba(217,16,32,.25)}
+html[data-theme="light"] body .pm-plan.pm-plus{background:linear-gradient(145deg,#fff,#f6ecee);box-shadow:0 0 22px -7px rgba(169,17,28,.3)}
+html[data-theme="light"] body .pm-toggle{color:#191516}
+html[data-theme="light"] body .pm-rewards{background:radial-gradient(ellipse at 4% 100%,rgba(217,16,32,.1),transparent 34%),linear-gradient(105deg,#fff,#fbf3f4 56%,#fff);color:#191516}
+html[data-theme="light"] body .pm-rewards p{color:#675b5d}
+html[data-theme="light"] body .pm-trust{background:rgba(255,255,255,.9);color:#191516}
+html[data-theme="light"] body .pm-status{background:radial-gradient(260px 130px at 0 0,rgba(217,16,32,.1),transparent 75%),linear-gradient(120deg,#fff,#fbf5f5);color:#191516;border-color:rgba(217,16,32,.3);box-shadow:0 12px 30px -22px rgba(161,16,26,.25)}
+html[data-theme="light"] body .pm-status-note{color:#675b5d}
+html[data-theme="light"] body .pm-status button{background:rgba(25,21,22,.04);color:#34292b;border-color:rgba(70,50,52,.2)}
+html[data-theme="light"] body .pm-status button:hover{background:rgba(217,16,32,.08);border-color:rgba(217,16,32,.35)}
+
+/* Final premium-page polish: keep the page consistently black and red. */
+html body .pm-status,
+html[data-theme="light"] body .pm-status{
+  background:
+    radial-gradient(300px 140px at 0 0,rgba(229,9,20,.18),transparent 78%),
+    linear-gradient(120deg,#141010,#090909);
+  color:#f7f2f2;
+  border-color:rgba(255,57,72,.48);
+  box-shadow:0 12px 30px -22px rgba(229,9,20,.65),inset 0 0 22px -18px #e50914;
+}
+html body .pm-status-note,
+html[data-theme="light"] body .pm-status-note{color:#bfb0b0}
+html body .pm-status-icon{
+  border-color:rgba(255,80,92,.52);
+  background:linear-gradient(145deg,rgba(229,9,20,.24),rgba(229,9,20,.08));
+  color:#ff4652;
+}
+html body .pm-status-eyebrow{color:#ff626d}
+html body .pm-status button,
+html[data-theme="light"] body .pm-status button{
+  background:rgba(255,255,255,.055);
+  color:#f7f2f2;
+  border-color:rgba(255,80,92,.28);
+}
+html body .pm-status button:hover,
+html[data-theme="light"] body .pm-status button:hover{
+  background:rgba(229,9,20,.18);
+  border-color:rgba(255,80,92,.55);
+}
+html body .pm-toggle,
+html[data-theme="light"] body .pm-toggle{
+  background:#111;
+  color:#f7f2f2;
+  border-color:rgba(255,57,72,.48);
+  box-shadow:0 5px 22px -14px #e50914;
+}
+html body .pm-plan,
+html[data-theme="light"] body .pm-plan{
+  background:linear-gradient(145deg,#171717,#0a0a0a);
+  color:#f7f2f2;
+  border-color:rgba(255,57,72,.38);
+  box-shadow:0 10px 24px -20px rgba(229,9,20,.55);
+}
+html body .pm-plan h2,
+html[data-theme="light"] body .pm-plan h2{color:#fff}
+html body .pm-plan.pm-pro,
+html[data-theme="light"] body .pm-plan.pm-pro{
+  background:radial-gradient(circle at 80% 25%,rgba(229,9,20,.24),transparent 52%),linear-gradient(145deg,#251012,#111 75%);
+  border-color:#e50914;
+  box-shadow:0 0 20px -4px rgba(229,9,20,.65),inset 0 0 18px -10px #e50914;
+}
+html body .pm-plan.pm-plus,
+html[data-theme="light"] body .pm-plan.pm-plus{
+  background:linear-gradient(145deg,#241012,#100b0b);
+  border-color:#a9111c;
+  box-shadow:0 0 22px -7px rgba(169,17,28,.72);
+}
+html body .pm-save,
+html body .pm-popular,
+html body .pm-chip{color:#ff626d}
+html body .pm-save{filter:none}
+html body .pm-popular,
+html body .pm-chip{color:#fff}
+html body .pm-rewards,
+html[data-theme="light"] body .pm-rewards{
+  background:
+    radial-gradient(ellipse at 4% 100%,rgba(229,9,20,.22),transparent 34%),
+    linear-gradient(105deg,#10090a,#1a0b0d 56%,#10090a);
+  color:#f7f2f2;
+  border-color:#d91020;
+  box-shadow:0 0 25px -5px rgba(217,16,32,.55),inset 0 0 24px -15px #e50914;
+}
+html body .pm-rewards p,
+html[data-theme="light"] body .pm-rewards p{color:#d8cccc}
+html body .pm-trust,
+html[data-theme="light"] body .pm-trust{
+  background:rgba(15,10,11,.92);
+  color:#f7f2f2;
+  border-color:rgba(255,57,72,.38);
+}
+html body .pm-trust span{border-color:rgba(255,57,72,.42)}
+html body .pm-box,
+html[data-theme="light"] body .pm-box{
+  background:#111;
+  color:#f7f2f2;
+  border-color:rgba(255,57,72,.58);
+}
+html body .pm-box input,
+html[data-theme="light"] body .pm-box input{
+  background:#090909;
+  color:#f7f2f2;
+  border-color:rgba(255,57,72,.45);
+}
+html body .pm-toast,
+html[data-theme="light"] body .pm-toast{
+  background:#111;
+  color:#f7f2f2;
+  border-color:rgba(255,57,72,.58);
+}
+
+/* Light mode uses light surfaces and dark copy; red remains the accent. */
+html[data-theme="light"] body,
+html[data-theme="light"] body .pm-page{color:#191516}
+html[data-theme="light"] body .pm-hero{
+  background:
+    radial-gradient(ellipse at 2% 5%,rgba(217,16,32,.12),transparent 36%),
+    radial-gradient(ellipse at 80% 100%,rgba(159,16,26,.09),transparent 52%),
+    linear-gradient(108deg,#fff 0%,#fff7f7 55%,#f8eeee 100%);
+  border-color:rgba(217,16,32,.42);
+  box-shadow:0 12px 32px -18px rgba(217,16,32,.24);
+  color:#191516;
+}
+html[data-theme="light"] body .pm-hero h1,
+html[data-theme="light"] body .pm-hero .pm-lead,
+html[data-theme="light"] body .pm-hero .pm-lead em,
+html[data-theme="light"] body .pm-perks li{color:#191516}
+html[data-theme="light"] body .pm-hero h1 b{color:#d91020}
+html[data-theme="light"] body .pm-badge{background:#fff0f1;color:#c6101d;border-color:#eaa0a5}
+html[data-theme="light"] body .pm-perks li{border-color:rgba(217,16,32,.24)}
+html[data-theme="light"] body .pm-toggle{
+  background:#fff;
+  color:#191516;
+  border-color:rgba(217,16,32,.32);
+  box-shadow:0 5px 22px -14px rgba(217,16,32,.32);
+}
+html[data-theme="light"] body .pm-toggle button{color:#34292b}
+html[data-theme="light"] body .pm-toggle button[aria-pressed=true]{color:#fff}
+html[data-theme="light"] body .pm-plan,
+html[data-theme="light"] body .pm-plan.pm-pro,
+html[data-theme="light"] body .pm-plan.pm-plus{
+  color:#191516;
+  background:linear-gradient(145deg,#fff,#fbf5f5);
+  border-color:rgba(217,16,32,.36);
+  box-shadow:0 10px 24px -20px rgba(217,16,32,.24);
+}
+html[data-theme="light"] body .pm-plan.pm-pro{
+  background:radial-gradient(circle at 80% 25%,rgba(217,16,32,.09),transparent 52%),linear-gradient(145deg,#fff,#fff5f5);
+  border-color:#d91020;
+  box-shadow:0 0 20px -4px rgba(217,16,32,.22);
+}
+html[data-theme="light"] body .pm-plan.pm-plus{background:linear-gradient(145deg,#fff,#faf0f1)}
+html[data-theme="light"] body .pm-plan h2{color:#191516;text-shadow:none}
+html[data-theme="light"] body .pm-plan .pm-price{color:#191516}
+html[data-theme="light"] body .pm-plan .pm-price small{color:#675b5d}
+html[data-theme="light"] body .pm-plan li{color:#34292b}
+html[data-theme="light"] body .pm-save{color:#a46b00}
+html[data-theme="light"] body .pm-rewards{
+  background:radial-gradient(ellipse at 4% 100%,rgba(217,16,32,.08),transparent 34%),linear-gradient(105deg,#fff,#fff7f7 56%,#fff);
+  color:#191516;
+  border-color:rgba(217,16,32,.48);
+  box-shadow:0 0 25px -5px rgba(217,16,32,.18);
+}
+html[data-theme="light"] body .pm-rewards h2,
+html[data-theme="light"] body .pm-reward-perk{color:#191516}
+html[data-theme="light"] body .pm-rewards p{color:#675b5d}
+html[data-theme="light"] body .pm-reward-perk{border-color:rgba(217,16,32,.24)}
+html[data-theme="light"] body .pm-trust{
+  background:rgba(255,255,255,.92);
+  color:#34292b;
+  border-color:rgba(217,16,32,.26);
+}
+html[data-theme="light"] body .pm-trust span{border-color:rgba(217,16,32,.22)}
+html[data-theme="light"] body .pm-note,
+html[data-theme="light"] body .pm-history,
+html[data-theme="light"] body .pm-history h2,
+html[data-theme="light"] body .pm-hrow{color:#34292b}
+html[data-theme="light"] body .pm-hrow{border-top-color:rgba(217,16,32,.20)}
+html[data-theme="light"] body .pm-hrow a{color:#c6101d;text-shadow:none}
+html[data-theme="light"] body .pm-box{
+  background:#fff;
+  color:#191516;
+  border-color:rgba(217,16,32,.42);
+  box-shadow:0 0 36px -6px rgba(217,16,32,.16);
+}
+html[data-theme="light"] body .pm-box input{
+  background:#fff;
+  color:#191516;
+  border-color:rgba(217,16,32,.32);
+}
+html[data-theme="light"] body .pm-toast{
+  background:#fff;
+  color:#191516;
+  border-color:rgba(217,16,32,.42);
+}
 </style>
 
 <div class="pm-layout">
@@ -226,11 +485,11 @@ html body .pm-hrow a{color:var(--nx-cyan-ink);text-shadow:0 0 10px rgba(var(--nx
       <ul class="pm-perks">
         <li><svg viewBox="0 0 24 24" fill="none" stroke="#ff3b4e" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m6 18 12-12"/></svg>No Ads</li>
         <li><svg viewBox="0 0 26 26"><rect x="1" y="5" width="24" height="16" rx="4" fill="#e5173f"/><text x="13" y="17" text-anchor="middle" font-size="10" font-weight="800" fill="#fff" font-family="Arial">4K</text></svg>4K Quality</li>
-        <li><svg viewBox="0 0 24 24" fill="#ffb020"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Priority Support</li>
-        <li><svg viewBox="0 0 24 24" fill="#a45cff"><path d="M6 3h12l4 6-10 12L2 9z"/></svg>Exclusive Perks</li>
+        <li><svg viewBox="0 0 24 24" fill="#ff3948"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Priority Support</li>
+        <li><svg viewBox="0 0 24 24" fill="#ff3948"><path d="M6 3h12l4 6-10 12L2 9z"/></svg>Exclusive Perks</li>
       </ul>
     </div>
-    <svg class="pm-art" viewBox="0 0 320 260" aria-hidden="true"><defs><linearGradient id="pmR" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff477b"/><stop offset="1" stop-color="#e0004d"/></linearGradient><linearGradient id="pmG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff28a"/><stop offset="1" stop-color="#ff9d00"/></linearGradient><filter id="pmGlow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="7" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><ellipse cx="165" cy="205" rx="136" ry="31" fill="none" stroke="#ffbd28" stroke-width="5" opacity=".9" transform="rotate(-16 165 205)"/><ellipse cx="165" cy="205" rx="136" ry="31" fill="none" stroke="#ffed57" stroke-width="2" opacity=".8" transform="rotate(-16 165 205)"/><rect x="66" y="68" width="194" height="132" rx="36" fill="url(#pmR)" stroke="#ff7895" stroke-width="3" filter="url(#pmGlow)"/><path d="M137 101v64l58-32z" fill="#fff"/><path d="M111 62l11-35 22 22 17-31 17 31 22-22 11 35z" fill="url(#pmG)" stroke="#ffe273" stroke-width="3"/><path d="m40 50 8 14 14 8-14 8-8 14-8-14-14-8 14-8z" fill="#ff5a7a"/></svg>
+    <svg class="pm-art" viewBox="0 0 320 260" aria-hidden="true"><defs><linearGradient id="pmR" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff477b"/><stop offset="1" stop-color="#e0004d"/></linearGradient><linearGradient id="pmG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6974"/><stop offset="1" stop-color="#a90012"/></linearGradient><filter id="pmGlow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="7" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><ellipse cx="165" cy="205" rx="136" ry="31" fill="none" stroke="#ff2638" stroke-width="5" opacity=".9" transform="rotate(-16 165 205)"/><ellipse cx="165" cy="205" rx="136" ry="31" fill="none" stroke="#ff6974" stroke-width="2" opacity=".8" transform="rotate(-16 165 205)"/><rect x="66" y="68" width="194" height="132" rx="36" fill="url(#pmR)" stroke="#ff7895" stroke-width="3" filter="url(#pmGlow)"/><path d="M137 101v64l58-32z" fill="#fff"/><path d="M111 62l11-35 22 22 17-31 17 31 22-22 11 35z" fill="url(#pmG)" stroke="#ff7580" stroke-width="3"/><path d="m40 50 8 14 14 8-14 8-8 14-8-14-14-8 14-8z" fill="#ff3948"/></svg>
   </section>
 
   <div class="pm-toggle" role="group" aria-label="Billing period">
@@ -247,22 +506,24 @@ html body .pm-hrow a{color:var(--nx-cyan-ink);text-shadow:0 0 10px rgba(var(--nx
       <span class="pm-save"></span>
       <ul>
         <li>Watch videos and Shorts</li>
-        <li>Limited playlists</li>
-        <li>Watch Later and daily uploads</li>
+        <li>Up to <?= $formatPlanLimit('free', 'playlists') ?> playlists</li>
+        <li>Up to <?= $formatPlanLimit('free', 'watch_later') ?> Watch Later videos</li>
       </ul>
       <button class="pm-btn" type="button" disabled id="pmFree">Current plan</button>
     </section>
     <section class="pm-plan pm-pro">
-      <span class="pm-popular">&#128293; Most Popular</span>
+      <span class="pm-popular">Most Popular</span>
       <h2>Premium</h2>
       <p class="pm-sub">For viewers &amp; creators</p>
       <div class="pm-price"><span id="pmAmt">$4.99</span> <small id="pmPer">per month</small></div>
       <span class="pm-save" id="pmSave"></span>
       <ul>
-        <li>Ad-free experience</li>
+        <li>Ad-free viewing</li>
+        <li>Up to <?= $formatPlanLimit('premium', 'playlists') ?> playlists</li>
+        <li>Up to <?= $formatPlanLimit('premium', 'watch_later') ?> Watch Later videos</li>
         <li>Private Creator Analytics</li>
         <li>VIP badge</li>
-        <li>Eligible video downloads</li>
+        <li>Downloads for uploaded videos</li>
       </ul>
       <button class="pm-btn" type="button" id="pmBuy">Get Premium</button>
     </section>
@@ -273,22 +534,25 @@ html body .pm-hrow a{color:var(--nx-cyan-ink);text-shadow:0 0 10px rgba(var(--nx
       <div class="pm-price"><span id="pmAmt2">$9.99</span> <small id="pmPer2">per month</small></div>
       <span class="pm-save" id="pmSave2"></span>
       <ul>
-        <li>Everything in Premium</li>
+        <li>Ad-free viewing</li>
+        <li><?= $formatPlanLimit('plus', 'playlists') ?> playlists</li>
+        <li>Up to <?= $formatPlanLimit('plus', 'watch_later') ?> Watch Later videos</li>
+        <li>Downloads for uploaded videos</li>
+        <li>Private Creator Analytics</li>
         <li>VIP+ badge</li>
-        <li>Higher limits</li>
       </ul>
       <button class="pm-btn pm-btn-plus" type="button" id="pmBuy2">Get Plus</button>
     </section>
   </div>
   <section class="pm-rewards" aria-labelledby="pmRewardsTitle">
     <div class="pm-rewards-intro">
-      <svg class="pm-gift" viewBox="0 0 80 72" aria-hidden="true"><defs><linearGradient id="pmGiftBox" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff06a"/><stop offset="1" stop-color="#ff4c00"/></linearGradient><linearGradient id="pmGiftRibbon" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff48d8"/><stop offset="1" stop-color="#8f00ff"/></linearGradient></defs><path d="M8 28h64v39H8z" fill="url(#pmGiftBox)" stroke="#ffe45e" stroke-width="2"/><path d="M4 20h72v14H4z" fill="url(#pmGiftBox)" stroke="#ffe45e" stroke-width="2"/><path d="M35 20h10v47H35zM4 23h72v8H4z" fill="url(#pmGiftRibbon)"/><path d="M40 20C18 20 17 3 28 3c7 0 11 9 12 17Zm0 0C62 20 63 3 52 3c-7 0-11 9-12 17Z" fill="url(#pmGiftRibbon)" stroke="#ff9df2" stroke-width="2"/></svg>
+      <svg class="pm-gift" viewBox="0 0 80 72" aria-hidden="true"><defs><linearGradient id="pmGiftBox" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff5965"/><stop offset="1" stop-color="#97000e"/></linearGradient><linearGradient id="pmGiftRibbon" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff3948"/><stop offset="1" stop-color="#31080b"/></linearGradient></defs><path d="M8 28h64v39H8z" fill="url(#pmGiftBox)" stroke="#ff6874" stroke-width="2"/><path d="M4 20h72v14H4z" fill="url(#pmGiftBox)" stroke="#ff6874" stroke-width="2"/><path d="M35 20h10v47H35zM4 23h72v8H4z" fill="url(#pmGiftRibbon)"/><path d="M40 20C18 20 17 3 28 3c7 0 11 9 12 17Zm0 0C62 20 63 3 52 3c-7 0-11 9-12 17Z" fill="url(#pmGiftRibbon)" stroke="#ff6874" stroke-width="2"/></svg>
       <div><h2 id="pmRewardsTitle">Premium Rewards</h2><p>As a Premium member, you get exclusive rewards.</p></div>
     </div>
-    <div class="pm-reward-perk"><svg viewBox="0 0 32 32" fill="#ffcc24" aria-hidden="true"><path d="m16 2 4.2 8.7 9.6 1.4-6.9 6.7 1.6 9.5L16 23.8l-8.5 4.5 1.6-9.5-6.9-6.7 9.6-1.4z"/></svg><span>Exclusive<br>Badges</span></div>
-    <div class="pm-reward-perk"><svg viewBox="0 0 32 32" fill="none" stroke="#ff4f8d" stroke-width="2.5" stroke-linejoin="round" aria-hidden="true"><path d="M16 28s-12-7-12-16a6 6 0 0 1 12-2 6 6 0 0 1 12 2c0 9-12 16-12 16z"/></svg><span>Monthly<br>Rewards</span></div>
-    <div class="pm-reward-perk"><svg viewBox="0 0 32 32" fill="#ffbd27" aria-hidden="true"><path d="m3 12 7 5 6-12 6 12 7-5-3 17H6z"/></svg><span>Early Access</span></div>
-    <div class="pm-reward-perk"><svg viewBox="0 0 32 32" fill="#b74dff" aria-hidden="true"><path d="M8 3h16l6 8-14 18L2 11z"/><path d="M2 11h28M11 3l5 26M21 3l-5 26" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="1.5"/></svg><span>Bonus Points</span></div>
+    <div class="pm-reward-perk"><svg viewBox="0 0 32 32" fill="#ff3948" aria-hidden="true"><path d="m16 2 4.2 8.7 9.6 1.4-6.9 6.7 1.6 9.5L16 23.8l-8.5 4.5 1.6-9.5-6.9-6.7 9.6-1.4z"/></svg><span>Exclusive<br>Badges</span></div>
+    <div class="pm-reward-perk"><svg viewBox="0 0 32 32" fill="none" stroke="#ff3948" stroke-width="2.5" stroke-linejoin="round" aria-hidden="true"><path d="M16 28s-12-7-12-16a6 6 0 0 1 12-2 6 6 0 0 1 12 2c0 9-12 16-12 16z"/></svg><span>Monthly<br>Rewards</span></div>
+    <div class="pm-reward-perk"><svg viewBox="0 0 32 32" fill="#ff3948" aria-hidden="true"><path d="m3 12 7 5 6-12 6 12 7-5-3 17H6z"/></svg><span>Early Access</span></div>
+    <div class="pm-reward-perk"><svg viewBox="0 0 32 32" fill="#ff3948" aria-hidden="true"><path d="M8 3h16l6 8-14 18L2 11z"/><path d="M2 11h28M11 3l5 26M21 3l-5 26" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="1.5"/></svg><span>Bonus Points</span></div>
     <a class="pm-rewards-link" href="premium-points.php">Explore Rewards <span aria-hidden="true">&rarr;</span></a>
   </section>
   <div class="pm-trust">

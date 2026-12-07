@@ -1,0 +1,27 @@
+=====================================================================
+ Platform Control: two pieces to paste into adminpanel/header.php
+ (owner only - nothing is printed for anyone else)
+=====================================================================
+
+--- 1) In the <head>, next to your other <link> lines ---------------
+
+<?php if (!empty($isSiteOwner)): ?>
+<link rel="stylesheet" href="./assets/css/platform-control.css?v=1">
+<script src="./assets/js/platform-control.js?v=1" defer></script>
+<?php endif; ?>
+
+
+--- 2) In the SYSTEM section, right after the "App settings" link ---
+
+<?php if (!empty($isSiteOwner)):
+    if (empty($_SESSION['vs_platform_control_csrf'])) { $_SESSION['vs_platform_control_csrf'] = bin2hex(random_bytes(32)); }
+    $vsMaintState = vs_branding_state();
+    $vsMaintOffline = !empty($vsMaintState['maintenance_enabled']);
+    $vsMaintMsg = trim((string)($vsMaintState['maintenance_message'] ?? '')) ?: 'This platform is currently offline for maintenance.';
+?>
+        <a class="nav-link<?php echo $vsCurrent === 'platform-control.php' ? ' active' : ''; ?>" href="platform-control.php" data-vs-maint data-state="<?php echo $vsMaintOffline ? 'offline' : 'online'; ?>" data-url="platform-control.php" data-csrf="<?php echo htmlspecialchars($_SESSION['vs_platform_control_csrf'], ENT_QUOTES); ?>" data-message="<?php echo htmlspecialchars($vsMaintMsg, ENT_QUOTES); ?>">
+          <span class="nav-icon"><i class="bi bi-power" aria-hidden="true"></i></span>
+          <span class="nav-text">Platform Control</span>
+          <?php if ($vsMaintOffline): ?><span class="vpc-side-off">Offline</span><?php endif; ?>
+        </a>
+<?php endif; ?>

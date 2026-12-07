@@ -27,6 +27,7 @@ $myId = $_SESSION['user_id'] ?? $_SESSION['id'] ?? $_SESSION['userid'] ?? $_SESS
 $q          = trim((string)($_GET['q'] ?? ''));
 $roleFilter = trim((string)($_GET['role'] ?? ''));
 $onlyUp     = (($_GET['uploaders'] ?? '') === '1');
+$flagFilter = trim((string)($_GET['flag'] ?? ''));
 
 $fatal     = '';      
 $warning   = '';      
@@ -121,6 +122,7 @@ if (!isset($pdo) || !($pdo instanceof PDO)) {
 
                 $people[] = [
                     'id'       => (string)($u['f_id'] ?? ''),
+                    'email'    => $email,
                     'name'     => $display,
                     'sub'      => $email !== '' ? $email : ($uname !== '' && $uname !== $display ? '@' . $uname : ''),
                     'avatar'   => vs_avatar_src($u['f_avatar'] ?? '', $AVATAR_BASE),
@@ -187,6 +189,61 @@ if ($mode === 'users') {
     }));
 }
 
+/* ---------- User flags: private labels that only admins see ---------- */
+$FLAG_TYPES = ['trusted' => 'Trusted', 'suspicious' => 'Suspicious'];
+$flags      = [];
+$flagsReady = false;
+if (empty($_SESSION['vs_flags_csrf'])) {
+    $_SESSION['vs_flags_csrf'] = bin2hex(random_bytes(32));
+}
+if ($mode === 'users' && $fatal === '' && isset($pdo) && $pdo instanceof PDO) {
+    try {
+        $pdo->exec('CREATE TABLE IF NOT EXISTS admin_user_flags (
+            user_id VARCHAR(64) NOT NULL PRIMARY KEY,
+            flag VARCHAR(20) NOT NULL,
+            set_by VARCHAR(190) NOT NULL,
+            set_at DATETIME NOT NULL
+        )');
+        $flagsReady = true;
+
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+            if (!hash_equals($_SESSION['vs_flags_csrf'], (string)($_POST['csrf'] ?? ''))) {
+                http_response_code(400);
+                exit('Your session expired. Go back, reload the page and try again.');
+            }
+            $action = (string)($_POST['flag_action'] ?? '');
+            // only accounts that are in this (non-admin) list can be changed
+            $allowedIds = array_column($people, 'id');
+            $ids = array_slice(array_values(array_intersect(array_map('strval', (array)($_POST['ids'] ?? [])), $allowedIds)), 0, 500);
+            $done = 0;
+            if ($ids && (isset($FLAG_TYPES[$action]) || $action === 'clear')) {
+                $del = $pdo->prepare('DELETE FROM admin_user_flags WHERE user_id = ?');
+                $ins = $pdo->prepare('INSERT INTO admin_user_flags (user_id, flag, set_by, set_at) VALUES (?, ?, ?, ?)');
+                foreach ($ids as $id) {
+                    if ($id === '') { continue; }
+                    $del->execute([$id]);
+                    if ($action !== 'clear') {
+                        $ins->execute([$id, $action, (string)($_SESSION['AdminSession'] ?? 'Admin'), date('Y-m-d H:i:s')]);
+                    }
+                    $done++;
+                }
+            }
+            $back = array_filter(['q' => $q, 'role' => $roleFilter, 'uploaders' => $onlyUp ? '1' : '', 'flag' => $flagFilter], 'strlen');
+            $back['updated'] = $done;
+            header('Location: Users.php?' . http_build_query($back));
+            exit;
+        }
+
+        foreach ($pdo->query('SELECT user_id, flag FROM admin_user_flags')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $flags[(string)$row['user_id']] = (string)$row['flag'];
+        }
+    } catch (Throwable $e) {
+        error_log('User flags: ' . $e->getMessage());
+        $warning = 'User flags could not be loaded or saved.';
+        $flagsReady = false;
+    }
+}
+
 $countPeople    = count($people);
 $countUploaders = 0;
 foreach ($people as $p) {
@@ -204,7 +261,10 @@ foreach ($people as $p) {
 }
 ksort($roles);
 
-$filtered = array_values(array_filter($people, function ($p) use ($q, $roleFilter, $onlyUp) {
+$filtered = array_values(array_filter($people, function ($p) use ($q, $roleFilter, $onlyUp, $flagFilter, $flags) {
+    if ($flagFilter !== '' && ($flags[$p['id']] ?? '') !== $flagFilter) {
+        return false;
+    }
     if ($onlyUp && ($p['videos'] + $p['shorts']) === 0) {
         return false;
     }
@@ -241,6 +301,9 @@ vs_print_styles();
   .vs-user-card-stat span { display: block; color: var(--admin-muted); font-size: .75rem; }
   .vs-user-card-date { min-height: 1.2em; margin: .8rem 0 0; color: var(--admin-muted); font-size: .82rem; }
   .vs-user-card-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .9rem; }
+  .vs-user-pick { margin-left: auto; align-self: flex-start; width: 18px; height: 18px; flex: 0 0 auto; }
+  .vs-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: 1rem; padding: .65rem .8rem; border: 1px solid var(--admin-border); border-radius: 12px; }
+  .vs-bulk-count { margin-right: auto; font-size: .85rem; }
   html[data-theme="dark"] .vs-user-card { border-color: rgba(139,92,246,.3); background: linear-gradient(155deg,rgba(17,22,61,.96),rgba(9,13,39,.98)); color: #e9ecfb; }
   html[data-theme="dark"] .vs-user-card-stats { border-color: rgba(139,92,246,.24); }
   html[data-theme="dark"] .vs-user-card:hover { border-color: rgba(192,132,252,.72); box-shadow: 0 0 22px rgba(124,58,237,.18); }
@@ -356,11 +419,38 @@ vs_print_styles();
                   <label class="form-check-label" for="onlyUploaders">Uploaders only</label>
                 </div>
               </div>
+              <?php if ($flagsReady): ?>
+              <div class="col-6 col-md-2">
+                <select class="form-select form-select-sm" name="flag" aria-label="Filter by flag">
+                  <option value="">All flags</option>
+                  <?php foreach ($FLAG_TYPES as $fk => $fv): ?>
+                    <option value="<?php echo vs_e($fk); ?>"<?php echo $flagFilter === $fk ? ' selected' : ''; ?>><?php echo vs_e($fv); ?></option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+              <?php endif; ?>
               <div class="col-12 col-md-auto d-flex gap-2">
                 <button class="btn btn-primary btn-sm" type="submit">Filter</button>
                 <a class="btn btn-outline-secondary btn-sm" href="Users.php">Reset</a>
               </div>
             </form>
+
+            <?php if (isset($_GET['updated'])): ?>
+              <div class="alert alert-success py-2"><?php echo (int)$_GET['updated']; ?> account(s) updated.</div>
+            <?php endif; ?>
+
+            <?php if ($flagsReady && $filtered): ?>
+            <form class="vs-bulk" id="vsBulkForm" method="post" action="Users.php?<?php echo vs_e(http_build_query(['q' => $q, 'role' => $roleFilter, 'uploaders' => $onlyUp ? '1' : '', 'flag' => $flagFilter])); ?>">
+              <input type="hidden" name="csrf" value="<?php echo vs_e($_SESSION['vs_flags_csrf']); ?>">
+              <label class="form-check-label d-inline-flex align-items-center gap-2"><input type="checkbox" class="form-check-input mt-0" id="vsPickAll"> Select all shown</label>
+              <span class="vs-bulk-count" id="vsPickCount" aria-live="polite">0 selected</span>
+              <button class="btn btn-outline-primary btn-sm" type="submit" name="flag_action" value="trusted" data-needs-pick>Mark trusted</button>
+              <button class="btn btn-outline-danger btn-sm" type="submit" name="flag_action" value="suspicious" data-needs-pick>Mark suspicious</button>
+              <button class="btn btn-outline-secondary btn-sm" type="submit" name="flag_action" value="clear" data-needs-pick>Clear flag</button>
+              <button class="btn btn-light btn-sm" type="button" id="vsCopyEmails" data-needs-pick>Copy emails</button>
+              <button class="btn btn-primary btn-sm" type="button" id="vsMailPicked" data-needs-pick><i class="bi bi-envelope" aria-hidden="true"></i> Email selected</button>
+            </form>
+            <?php endif; ?>
 
             <div class="row g-3 vs-users-grid">
               <?php if ($filtered): foreach ($filtered as $p):
@@ -376,9 +466,15 @@ vs_print_styles();
                         <p class="fw-semibold mb-0 vs-user-card-name"><?php echo vs_e($p['name']); ?><?php if ($isMe): ?> <span class="badge text-bg-secondary">You</span><?php endif; ?></p>
                         <?php if ($p['sub'] !== ''): ?><p class="text-muted small mb-0 vs-user-card-sub"><?php echo vs_e($p['sub']); ?></p><?php endif; ?>
                       </div>
+                      <?php if ($flagsReady && $p['id'] !== ''): ?>
+                        <input type="checkbox" class="form-check-input vs-user-pick" name="ids[]" value="<?php echo vs_e($p['id']); ?>" data-email="<?php echo vs_e($p['email'] ?? ''); ?>" form="vsBulkForm" aria-label="Select <?php echo vs_e($p['name']); ?>">
+                      <?php endif; ?>
                     </div>
 
                     <div class="vs-user-card-badges">
+                      <?php $userFlag = $flags[$p['id']] ?? ''; if (isset($FLAG_TYPES[$userFlag])): ?>
+                        <span class="badge <?php echo $userFlag === 'suspicious' ? 'text-bg-danger' : 'text-bg-success'; ?>"><?php echo vs_e($FLAG_TYPES[$userFlag]); ?></span>
+                      <?php endif; ?>
                       <?php if ($show['role']): ?>
                         <?php if ($p['is_admin']): ?>
                           <span class="badge text-bg-primary">Admin</span>
@@ -443,5 +539,43 @@ vs_print_styles();
 
   <script src="./assets/js/bootstrap.bundle.min.js"></script>
   <script src="./assets/js/main.js"></script>
+  <script>
+  (function () {
+    var form = document.getElementById('vsBulkForm');
+    if (!form) { return; }
+    var boxes = Array.prototype.slice.call(document.querySelectorAll('.vs-user-pick'));
+    var all = document.getElementById('vsPickAll'), count = document.getElementById('vsPickCount');
+    function picked() { return boxes.filter(function (b) { return b.checked; }); }
+    function emails() { return picked().map(function (b) { return b.getAttribute('data-email'); }).filter(Boolean); }
+    function refresh() {
+      var n = picked().length;
+      count.textContent = n + ' selected';
+      all.checked = n > 0 && n === boxes.length;
+      Array.prototype.forEach.call(form.querySelectorAll('[data-needs-pick]'), function (b) { b.disabled = !n; });
+    }
+    function copy(list, message) {
+      var text = list.join(', ');
+      var fallback = function () { window.prompt('Copy these addresses:', text); };
+      if (!navigator.clipboard) { fallback(); return; }
+      navigator.clipboard.writeText(text).then(function () { window.alert(message); }, fallback);
+    }
+    all.addEventListener('change', function () { boxes.forEach(function (b) { b.checked = all.checked; }); refresh(); });
+    boxes.forEach(function (b) { b.addEventListener('change', refresh); });
+    document.getElementById('vsCopyEmails').addEventListener('click', function () {
+      var list = emails();
+      if (!list.length) { window.alert('The selected accounts have no email address.'); return; }
+      copy(list, list.length + ' address(es) copied.');
+    });
+    document.getElementById('vsMailPicked').addEventListener('click', function () {
+      var list = emails();
+      if (!list.length) { window.alert('The selected accounts have no email address.'); return; }
+      // BCC keeps users from seeing each other's addresses
+      var link = 'mailto:?bcc=' + encodeURIComponent(list.join(','));
+      if (link.length > 1800) { copy(list, 'Too many for one link. The addresses were copied: paste them into the BCC field of a new email.'); return; }
+      window.location.href = link;
+    });
+    refresh();
+  })();
+  </script>
 </body>
 </html>

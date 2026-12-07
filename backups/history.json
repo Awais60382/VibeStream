@@ -1,5 +1,18 @@
 [
     {
+        "file": "vibestream-backup-2026-12-03_093302.zip",
+        "created": "2026-12-03 09:33:04",
+        "by": "automatic",
+        "size": 23109143,
+        "sha256": "2c94bc3914be1f335ca8fe5bb09063f43a1647da98e7c153217f0603d343f9cf",
+        "format": "zip",
+        "tables": 83,
+        "rows": 23884,
+        "files": 57,
+        "copy": "",
+        "kept": true
+    },
+    {
         "file": "vibestream-backup-2026-11-25_090302.zip",
         "created": "2026-11-25 09:03:04",
         "by": "automatic",

@@ -97,7 +97,7 @@ foreach (vs_si_load()['site'] as $k => $entry) {
         <div class="nav-left">
             <a class="site-brand" href="index.php">
                 <img class="site-brand-icon" src="<?php echo htmlspecialchars($siteLogoUrl); ?>" alt="">
-                <span><?php echo htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></span>
+                <span><?php echo function_exists('vs_brand_html') ? vs_brand_html($siteName) : htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8'); ?></span>
             </a>
         </div>
         <div class="nav-center">

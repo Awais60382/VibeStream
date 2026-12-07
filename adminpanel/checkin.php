@@ -288,14 +288,14 @@ $noteVal = (string)($_POST['note'] ?? ($mine['note'] ?? ''));
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <?php vs_page_loader_assets(); ?>
 <style>
-  :root{--bg:#070914;--card:#0e1224;--line:rgba(139,111,255,.22);--txt:#f4f5ff;--mut:#9aa0c3;--pur:#8b3dff;--pur2:#5b3bff;--free:#22e08a;--busy:#ffb020;--mod:#1e9bff;--away:#b45cff;--break:#c9bbff}
+  :root{--bg:#090909;--card:#110909;--line:rgba(255,42,50,.28);--txt:#f7f2f2;--mut:#bfb0b0;--pur:#ff343c;--pur2:#ad0c13;--free:#22e08a;--busy:#ffb020;--mod:#ff6268;--away:#d83a42;--break:#d99a9d}
   *{box-sizing:border-box}
   html,body{margin:0}
   body{min-height:100vh;color:var(--txt);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:
-    radial-gradient(ellipse 60% 40% at 0% 0%,rgba(120,50,255,.45),transparent 60%),
-    radial-gradient(ellipse 50% 40% at 100% 20%,rgba(90,50,255,.35),transparent 60%),
-    radial-gradient(ellipse 60% 40% at 0% 100%,rgba(110,40,255,.4),transparent 60%),
-    radial-gradient(ellipse 50% 40% at 100% 100%,rgba(60,60,255,.3),transparent 60%),var(--bg)}
+    radial-gradient(ellipse 60% 40% at 0% 0%,rgba(255,26,26,.12),transparent 60%),
+    radial-gradient(ellipse 50% 40% at 100% 20%,rgba(255,26,26,.08),transparent 60%),
+    radial-gradient(ellipse 60% 40% at 0% 100%,rgba(255,26,26,.07),transparent 60%),
+    radial-gradient(ellipse 50% 40% at 100% 100%,rgba(140,10,16,.10),transparent 60%),var(--bg)}
   a{color:inherit;text-decoration:none}
   svg{display:block}
   .avatar{display:grid;place-items:center;border-radius:50%;background:linear-gradient(145deg,#a24dff,#6a2cf0);color:#fff;font-weight:700}
@@ -305,7 +305,7 @@ $noteVal = (string)($_POST['note'] ?? ($mine['note'] ?? ''));
   .hero-title{display:flex;align-items:center;justify-content:center;gap:22px}
   .hero-title svg{width:64px;height:72px;filter:drop-shadow(0 0 18px rgba(139,61,255,.55))}
   h1{margin:0;font-size:clamp(34px,5vw,52px);font-weight:800;letter-spacing:-.03em}
-  h1 span{background:linear-gradient(90deg,#9b4dff,#6a4bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+  h1 span{background:none;-webkit-text-fill-color:#ff343c;color:#ff343c}
   .hero p{margin:6px 0 0;color:#b9bde0;font-size:19px}
   .card{border:1px solid var(--line);border-radius:22px;background:linear-gradient(160deg,rgba(18,22,46,.92),rgba(10,13,30,.94));padding:26px 36px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
   .card h2{display:flex;align-items:center;gap:14px;margin:0 0 18px;font-size:22px;font-weight:700}
@@ -426,7 +426,36 @@ $noteVal = (string)($_POST['note'] ?? ($mine['note'] ?? ''));
   .pill-offline{color:#9aa0c3;background:rgba(154,160,195,.14)}
   .empty{padding:22px 10px;color:#9aa0c3;text-align:center;font-size:14px}
   .export{display:flex;justify-content:flex-end;margin-top:10px}
-  .export a{color:#8f7bff;font-size:13px;font-weight:600}
+  .export a{color:#ff6268;font-size:13px;font-weight:600}
+
+  /* VibeStream black/red admin theme */
+  .avatar{background:linear-gradient(145deg,#ff343c,#8f0710)!important}
+  .hero-title svg{filter:drop-shadow(0 0 18px rgba(255,38,46,.48))}
+  h1 span{background:none!important;-webkit-text-fill-color:#ff343c!important;color:#ff343c!important}
+  .hero p,.task-state-copy,.hl,.days,.devsub,.devrow-info span,.taskpop .hint,.team .who .sub,.team .ago,.team-search,.settings,.settings small,.live,.empty{color:#bfb0b0}
+  .card{background:linear-gradient(160deg,rgba(22,10,10,.96),rgba(8,6,6,.98));border-color:rgba(255,42,50,.28);box-shadow:0 20px 60px rgba(0,0,0,.48)}
+  .card h2 svg{color:#ff6268}
+  .grid h2 svg,.grid .team h2 svg{color:#ff6268!important}
+  .row-head a,.note-label svg,.team .who .ownernote,.devtoggle label,.live-btn,.export a{color:#ff6268}
+  textarea,.taskpop form.assign input,.notebox input[type=text],.team-search,.settings input[type=number]{border-color:rgba(255,42,50,.30)!important;background:rgba(20,8,8,.88)!important;color:#fff}
+  textarea::placeholder,.team-search::placeholder,.notebox input::placeholder,.taskpop input::placeholder{color:#8f7c7c}
+  textarea:focus,.team-search:focus,.notebox input:focus,.taskpop form.assign input:focus,.settings input[type=number]:focus{border-color:#ff343c!important;box-shadow:0 0 0 3px rgba(255,52,60,.16)}
+  .btn,.taskpop form.assign button,.notebox button,.settings button{background:linear-gradient(90deg,#e51a23,#9d0911)!important;box-shadow:0 10px 30px rgba(190,10,18,.28)}
+  .btn:hover,.taskpop form.assign button:hover,.notebox button:hover,.settings button:hover{filter:brightness(1.12)}
+  .li,.taskpop form.assign,.settings{border-color:rgba(255,42,50,.18)}
+  .li:first-child{border-top-color:rgba(255,42,50,.25)}
+  .assigned-task{border-color:rgba(255,255,255,.07);background:rgba(8,5,5,.72)}
+  .assigned-task-by,.count,.ttitle,.taskpop{color:#bfb0b0}
+  .taskpop,.notebox form{background:#100707!important;border-color:rgba(255,42,50,.30)!important}
+  .taskbox summary{color:#ff6268;border-color:rgba(255,42,50,.32);background:rgba(255,52,60,.10)}
+  .notebox summary:hover{background:rgba(255,52,60,.12);color:#fff}
+  .force-btn{color:#ff9a9e;border-color:rgba(255,42,50,.42);background:rgba(180,45,45,.16)}
+  .force-btn:hover{background:rgba(210,20,28,.28)}
+  .live-btn{border-color:rgba(255,42,50,.30);background:rgba(255,52,60,.10)}
+  .pill-away{color:#ff8b90!important;background:rgba(216,58,66,.16)!important}
+  .pill-break{color:#e5b0b2!important;background:rgba(217,154,157,.12)!important}
+  .pill-mod{color:#ff6268!important;background:rgba(255,98,104,.14)!important}
+  .pill-offline{color:#aaa0a0!important;background:rgba(170,160,160,.12)!important}
   @media(max-width:860px){.grid{grid-template-columns:1fr}.card{padding:22px 20px}}
   @media(max-width:520px){.hero-title svg{width:44px;height:50px}.hero p{font-size:15px}.li .when{font-size:13px}}
 </style>
@@ -436,11 +465,11 @@ $noteVal = (string)($_POST['note'] ?? ($mine['note'] ?? ''));
 <main class="wrap">
   <header class="hero">
     <div class="hero-title">
-      <svg viewBox="0 0 64 72" fill="none"><path d="M32 3l26 9v22c0 17-11 29-26 35C17 63 6 51 6 34V12z" fill="url(#sg)" stroke="#b98bff" stroke-width="2"/><path d="M20 36l9 9 16-18" stroke="#1a1050" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="sg" x1="8" y1="4" x2="56" y2="68"><stop stop-color="#b04dff"/><stop offset="1" stop-color="#5b3bff"/></linearGradient></defs></svg>
+      <svg viewBox="0 0 64 72" fill="none"><path d="M32 3l26 9v22c0 17-11 29-26 35C17 63 6 51 6 34V12z" fill="url(#sg)" stroke="#ff6268" stroke-width="2"/><path d="M20 36l9 9 16-18" stroke="#2a080a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="sg" x1="8" y1="4" x2="56" y2="68"><stop stop-color="#ff343c"/><stop offset="1" stop-color="#8f0710"/></linearGradient></defs></svg>
       <h1>Admin <span>Check-In</span></h1>
     </div>
     <p><?= $isOwner ? 'See who is online and what the team is working on.' : 'Your status is automatically managed by your assigned tasks.' ?></p>
-    <?php if ($isOwner): ?><p style="margin-top:10px"><a href="index.php" style="color:#8f7bff;font-weight:600">&larr; Back to dashboard</a></p><?php endif; ?>
+    <?php if ($isOwner): ?><p style="margin-top:10px"><a href="index.php" style="color:#ff6268;font-weight:600">&larr; Back to dashboard</a></p><?php endif; ?>
   </header>
 
   <?php if ($error && $isOwner): ?><div class="err" role="alert"><?= $h($error) ?></div><?php endif; ?>

@@ -785,23 +785,33 @@ html[data-theme="light"] .pf-avatar-in { border-color: #fff; background: #1a1220
 }
 @media (prefers-reduced-motion: reduce) { .pf-vid, .pf-btn { transition: none; } .pf-vid:hover, .pf-btn:hover { transform: none; } }
 
-/* ===== top bar like the design: centred search, no centre icons on desktop (only on this page) ===== */
-html body:has(.pf) .app-navbar { background: #09090c; border-bottom: 1px solid rgba(255,255,255,.08); box-shadow: none; }
-html[data-theme="light"] body:has(.pf) .app-navbar { background: #ffffff; border-bottom-color: rgba(0,0,0,.10); }
-html body:has(.pf) .brand { -webkit-text-fill-color: currentColor; filter: none; }
+/* ===== top bar like the design (beats red-theme.css / no-neon.css, only on this page) ===== */
+html body:has(.pf) .app-navbar { background: #09090c !important; border-bottom: 1px solid rgba(255,255,255,.08) !important; }
+html[data-theme="light"] body:has(.pf) .app-navbar { background: #ffffff !important; border-bottom-color: rgba(0,0,0,.10) !important; }
 @media (min-width: 1001px) {
-    html body:has(.pf) .nav-center { display: none; }
-    html body:has(.pf) .nav-search { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(46vw, 640px); margin: 0; }
-    html body:has(.pf) .nav-search input {
-        height: 48px; padding: 0 52px 0 54px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); color: #f4f4f7;
-        background: #131318 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a3ad' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") 20px center / 20px no-repeat;
+    html body:has(.pf) .nav-center { display: none !important; }
+    html body:has(.pf) .nav-search { position: absolute !important; left: 50% !important; top: 50% !important; transform: translate(-50%, -50%) !important; width: min(46vw, 640px) !important; margin: 0 !important; }
+    html body:has(.pf) .nav-search #search-input {
+        height: 48px !important; padding: 0 52px 0 54px !important; border-radius: 999px !important;
+        border: 1px solid rgba(255,255,255,.14) !important; color: #f4f4f7 !important;
+        background: #131318 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a3ad' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") 20px center / 20px no-repeat !important;
     }
-    html[data-theme="light"] body:has(.pf) .nav-search input {
-        color: #17101f; border-color: rgba(0,0,0,.16);
-        background: #f3f1f6 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235f5870' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") 20px center / 20px no-repeat;
+    html[data-theme="light"] body:has(.pf) .nav-search #search-input {
+        color: #17101f !important; border-color: rgba(0,0,0,.16) !important;
+        background: #f3f1f6 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235f5870' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") 20px center / 20px no-repeat !important;
     }
-    html body:has(.pf) .nav-search input:focus { border-color: #ff2a3a; box-shadow: 0 0 0 3px rgba(255,42,58,.22); }
+    html body:has(.pf) .nav-search #search-input:focus { border-color: #ff2a3a !important; }
 }
+
+/* ===== soft red glows from the design. Your no-neon.css turns every glow off site-wide, so these are
+   re-enabled only for this page. Delete this block to keep the profile completely flat. ===== */
+html body .pf .pf-avatar { box-shadow: 0 0 30px rgba(255,42,58,.55) !important; }
+html body .pf .pf-banner { box-shadow: 0 0 0 1px rgba(255,42,58,.15), 0 18px 50px -26px rgba(255,42,58,.75) !important; }
+html body .pf .pf-tab[aria-selected="true"] { box-shadow: 0 0 20px rgba(255,42,58,.45) !important; }
+html body .pf .pf-btn.red { box-shadow: 0 0 18px rgba(255,42,58,.4) !important; }
+html body .pf .pf-btn:hover { box-shadow: 0 0 16px rgba(255,42,58,.3) !important; }
+html body .pf .pf-promo { box-shadow: 0 0 26px rgba(150,60,255,.3) !important; }
+html body .pf .pf-vid:hover .pf-thumb { box-shadow: 0 0 20px rgba(255,42,58,.35) !important; }
 CSS;
 
 vs_page_start($accountFound ? '@' . $profileUser : 'Channel', 'profile', $extraCss);

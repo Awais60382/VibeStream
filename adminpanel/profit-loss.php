@@ -22,7 +22,7 @@ include_once "ui_helpers.php";
 /* ---------- Settings (change these if your site is different) ---------- */
 $PL_TABLE    = 'premium_requests';   // table that holds premium payments
 $PL_CURRENCY = 'PKR ';               // currency shown before amounts
-$PL_DAYS     = 90;                   // how many days of history to load
+$PL_DAYS     = 180;                  // how many days of history to load (180 lets the 90-day view compare with the 90 days before it)
 $PL_LIVE_SEC = 5;                    // how often the page refreshes itself (seconds)
 // A request whose status contains one of these words counts as LOST money.
 $PL_LOST_WORDS   = ['reject', 'refund', 'declin', 'cancel', 'denied', 'deny', 'fail', 'revok'];
@@ -49,6 +49,7 @@ function pl_load($pdo, string $table, int $numDays, array $lostWords, array $ign
         $days[$k] = ['date' => $k, 'earned' => 0.0, 'lost' => 0.0, 'earnedCount' => 0, 'lostCount' => 0];
     }
     $statuses = [];
+    $transactions = [];
     $problem = '';
     $columnsUsed = '';
 
@@ -61,6 +62,7 @@ function pl_load($pdo, string $table, int $numDays, array $lostWords, array $ign
                 $amountCol = vs_pick($cols, ['amount', 'price', 'total', 'paid', 'cost', 'payment']);
                 $statusCol = vs_pick($cols, ['status', 'state', 'request_status']);
                 $dateCol   = vs_pick($cols, ['created_at', 'requested_at', 'created_on', 'date', 'timestamp', 'created']);
+                $planCol   = vs_pick($cols, ['plan', 'package', 'tier', 'product']);
 
                 if (!$amountCol || !$dateCol) {
                     $problem = "Could not find an amount or date column in '" . $table . "'.";
@@ -68,7 +70,8 @@ function pl_load($pdo, string $table, int $numDays, array $lostWords, array $ign
                     $columnsUsed = 'amount: ' . $amountCol . ', date: ' . $dateCol . ($statusCol ? ', status: ' . $statusCol : ', no status column');
                     $sql = 'SELECT ' . vs_q($amountCol) . ' AS a, '
                          . ($statusCol ? vs_q($statusCol) : "''") . ' AS s, '
-                         . vs_q($dateCol) . ' AS d FROM ' . vs_q($table)
+                         . vs_q($dateCol) . ' AS d, '
+                         . ($planCol ? vs_q($planCol) : "''") . ' AS p FROM ' . vs_q($table)
                          . ' WHERE ' . vs_q($dateCol) . ' >= :since ORDER BY ' . vs_q($dateCol) . ' ASC LIMIT 100000';
                     $st = $pdo->prepare($sql);
                     $st->execute([':since' => date('Y-m-d 00:00:00', strtotime('-' . ($numDays - 1) . ' days'))]);
@@ -94,7 +97,24 @@ function pl_load($pdo, string $table, int $numDays, array $lostWords, array $ign
                             $days[$k]['earned'] += $amount;
                             $days[$k]['earnedCount']++;
                         }
+                        if ($kind !== 'not counted') {
+                            $plan = trim((string)($r['p'] ?? ''));
+                            $plan = str_replace(['_', '-'], ' ', $plan);
+                            $transactions[] = [
+                                'date' => date('M j, Y', $ts),
+                                'timestamp' => $ts,
+                                'type' => $kind === 'made' ? 'Revenue' : 'Expense',
+                                'description' => $plan !== '' ? ucwords($plan) . ' subscription' : 'Premium subscription',
+                                'amount' => $amount,
+                                'status' => $kind === 'made' ? 'Completed' : ($label !== '' ? ucfirst($label) : 'Declined'),
+                                'kind' => $kind,
+                            ];
+                        }
                     }
+                    usort($transactions, static function (array $a, array $b): int {
+                        return $b['timestamp'] <=> $a['timestamp'];
+                    });
+                    $transactions = array_slice($transactions, 0, 6);
                 }
             }
         } catch (Throwable $e) {
@@ -108,6 +128,7 @@ function pl_load($pdo, string $table, int $numDays, array $lostWords, array $ign
     return [
         'days'     => array_values($days),
         'statuses' => array_values($statuses),
+        'transactions' => $transactions,
         'problem'  => $problem,
         'columns'  => $columnsUsed,
         'updated'  => date('H:i:s'),
@@ -355,122 +376,215 @@ html body .pl .pl-table th{color:var(--nx-cyan-ink);text-shadow:0 0 8px rgba(var
 html body .pl .pl-table tbody tr:hover td{background:rgba(var(--nx-cyan-rgb),.07)}
 html body .pl .pl-table tbody tr:hover td:first-child{box-shadow:inset 3px 0 0 var(--nx-cyan)}
 html body .pl .pl-bar > i{box-shadow:0 0 10px rgba(var(--nx-green-rgb),.7)}
+.pl-page-heading{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.pl h1{font-size:1.75rem!important;letter-spacing:-.03em}
+.pl h1 span{color:#ff2a32}
+.pl-heading-actions{display:flex;align-items:center;gap:14px}
+html body .pl .pl-live{padding:4px!important;border:0!important;background:transparent!important;box-shadow:none!important}
+.pl-range-select{display:flex;align-items:center;gap:10px;min-width:190px;padding:10px 13px;border:1px solid rgba(255,255,255,.1);border-radius:8px;background:#111;color:#f5f5f7}
+.pl-range-select select{width:100%;border:0;outline:0;appearance:none;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.pl-range-select select option{background:#111;color:#f5f5f7}
+.pl-range-select>i:first-child{color:#ff2a32}
+.pl-range-select>i:last-child{font-size:.72rem;color:#aaa}
+.pl .pl-kpi{display:flex;align-items:center;gap:17px;min-height:132px;border:1px solid rgba(255,255,255,.09)!important;border-left:3px solid var(--pl-kpi-accent)!important;border-radius:9px}
+.pl .pl-kpi.g{--pl-kpi-accent:#ff2a32;--kc:#ff2a32}
+.pl .pl-kpi.r{--pl-kpi-accent:#aeb0b7;--kc:#aeb0b7}
+.pl .pl-kpi.v{--pl-kpi-accent:#8f1018;--kc:#8f1018}
+.pl .pl-kpi .ico{flex:0 0 44px;width:44px;height:44px;border-radius:50%;background:rgba(255,42,50,.12)!important;color:#ff2a32!important;border:0!important;box-shadow:none!important}
+.pl .pl-kpi.r .ico{background:rgba(255,255,255,.1)!important;color:#c5c6cb!important}
+.pl .pl-kpi.v .ico{background:rgba(255,42,50,.12)!important;color:#ff2a32!important}
+.pl .pl-kpi-copy{min-width:0}
+.pl .pl-kpi .lbl{font-size:.83rem;color:#a8a8ad!important}
+.pl .pl-kpi .val{margin-top:5px;font-size:1.45rem;color:#f5f5f7!important;text-shadow:none!important}
+.pl .pl-kpi .sub{font-size:.75rem}
+.pl-section-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:12px}
+.pl-section-heading .pl-title{font-size:1rem}
+.pl-section-heading .pl-title i{color:#ff2a32;margin-right:8px}
+.pl .pl-overview,.pl .pl-transactions{border-radius:9px}
+.pl-overview .pl-chart svg{max-height:300px}
+.pl-overview .pl-pcttoggle{padding:2px 8px}
+.pl .pl-legend i{border-radius:2px}
+.pl-view-all{color:#ff2a32;text-decoration:none;font-size:.82rem;font-weight:600}
+.pl-view-all:hover{color:#ff7479}
+.pl-table-wrap{overflow-x:auto}
+.pl-transaction-table{min-width:640px}
+.pl-transaction-table th{padding:12px 10px}
+.pl-transaction-table td{padding:13px 10px}
+.pl-transaction-table .pl-type{font-size:.78rem;font-weight:600}
+.pl-transaction-table .pl-type.revenue,.pl-transaction-table .pl-amount.revenue{color:#ff2a32}
+.pl-transaction-table .pl-type.expense,.pl-transaction-table .pl-amount.expense{color:#c6c8cf}
+.pl-status-badge{display:inline-block;padding:4px 10px;border-radius:20px;background:rgba(255,42,50,.12);color:#ff6269;font-size:.72rem;font-weight:600}
+.pl-status-badge.expense{background:rgba(255,255,255,.08);color:#c6c8cf}
+.pl-empty{text-align:center;color:var(--pl-muted);padding:24px!important}
+.pl-details>summary{cursor:pointer;color:#bbb;font-size:.85rem;padding:10px 2px}
+.pl-details[open]>summary{margin-bottom:8px}
+@media(max-width:575px){.pl h1{font-size:1.4rem!important}.pl-heading-actions{width:100%;justify-content:flex-end}.pl .pl-kpi{min-height:105px}.pl .pl-kpi .val{font-size:1.15rem}}
 @media (prefers-reduced-motion:reduce){html body .pl .pl-card{transition:none}}
+
+/* ===== MATCH THE PROFIT & LOSS MOCKUP ===== */
+html body .pl .pl-hero-icon{width:64px;height:64px;border-radius:14px;font-size:2rem;color:#ff2a32;background:linear-gradient(145deg,#6b0a10,#2a0507);border:1px solid rgba(255,42,50,.55);box-shadow:0 0 22px rgba(255,26,26,.3)}
+html body .pl h1{font-size:2.3rem!important;font-weight:800}
+html body .pl .pl-heading-copy p{font-size:1.05rem!important}
+html:not([data-theme="light"]):not([data-bs-theme="light"]) body .pl .pl-heading-copy p{color:#d9d0d1!important}
+html body .pl .pl-range-select{border:1px solid #ff2a32;box-shadow:0 0 14px -4px rgba(255,26,26,.6)}
+html body .pl .pl-card{border-color:rgba(255,42,50,.5);box-shadow:0 0 22px -10px rgba(255,26,26,.5)}
+html:not([data-theme="light"]):not([data-bs-theme="light"]) body .pl .pl-card{background:linear-gradient(145deg,#12090a,#0b0708)}
+/* KPI cards */
+html body .pl .pl-kpi{border:1px solid rgba(255,42,50,.55)!important;border-radius:14px;min-height:140px;gap:20px;box-shadow:0 0 22px -10px rgba(255,26,26,.7)}
+html:not([data-theme="light"]):not([data-bs-theme="light"]) body .pl .pl-kpi{background:linear-gradient(145deg,rgba(255,26,30,.10),#0d0809 60%)}
+html body .pl .pl-kpi::before,html body .pl .pl-kpi::after{display:none}
+html body .pl .pl-kpi .ico{flex:0 0 76px;width:76px;height:76px;font-size:2.6rem}
+html body .pl .pl-kpi.g .ico{background:rgba(22,163,74,.22)!important;color:#22e58a!important}
+html body .pl .pl-kpi.r .ico,html body .pl .pl-kpi.v .ico{background:rgba(255,42,50,.18)!important;color:#ff2a32!important}
+html:not([data-theme="light"]):not([data-bs-theme="light"]) body .pl .pl-kpi .lbl{color:#f1ecec!important}
+html body .pl .pl-kpi .lbl{font-size:1rem}
+html body .pl .pl-kpi .val{font-size:2.1rem;font-weight:800}
+html body .pl .pl-kpi .sub{font-size:.95rem;font-weight:700}
+html body .pl .pl-kpi .sub.pl-chg.good{color:#22e58a!important}
+html body .pl .pl-kpi .sub.pl-chg.bad{color:#ff2a32!important}
+/* chart */
+.pl .pl-legend i{border-radius:50%}
+.pl .pl-sums{display:none}
+/* transactions table */
+html body .pl .pl-transaction-table th{background:linear-gradient(90deg,#6b0a10,#3b0709);color:#fff;text-shadow:none;text-transform:none;letter-spacing:0;font-size:.95rem;font-weight:600}
+html body .pl .pl-transaction-table th:first-child{border-top-left-radius:8px}
+html body .pl .pl-transaction-table th:last-child{border-top-right-radius:8px}
+html body .pl .pl-transaction-table td{font-size:.95rem}
+html body .pl .pl-type.revenue,html body .pl .pl-amount.revenue{color:#22e58a}
+html body .pl .pl-type.expense{color:#f5f5f7}
+html body .pl .pl-amount.expense{color:#ff4d6d}
+html body .pl .pl-status-badge{background:rgba(22,163,74,.3);color:#4ade80;border:1px solid rgba(34,229,138,.4);padding:4px 16px}
+html body .pl .pl-status-badge.expense{background:#b50d16;color:#fff;border-color:rgba(255,42,50,.6)}
+html body .pl .pl-view-all{border:1px solid #ff2a32;border-radius:8px;padding:6px 14px}
+html body .pl .pl-view-all:hover{background:rgba(255,42,50,.14)}
 </style>
 
       <main class="dashboard-content">
         <div class="container-fluid px-3 px-lg-4 py-4 pl">
 
-          <!-- Heading -->
-          <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+          <header class="pl-page-heading">
             <div class="d-flex align-items-center gap-3">
               <span class="pl-hero-icon"><i class="bi bi-bar-chart-line-fill" aria-hidden="true"></i></span>
               <div class="pl-heading-copy">
-                <h1 class="h3 mb-0">Today's Profit &amp; Loss</h1>
-                <p class="text-muted small mb-0">Track your earnings and losses in real time.</p>
+                <h1 class="mb-0">Profit &amp; <span>Loss</span></h1>
+                <p class="text-muted small mb-0">Track your earnings and expenses</p>
               </div>
             </div>
-            <div class="d-flex flex-wrap align-items-center gap-2">
-              <span class="pl-live" id="plLive" role="button" tabindex="0" title="Updates every <?php echo (int)$PL_LIVE_SEC; ?> seconds. Click to pause / resume.">
-                <span class="dot" id="plDot"></span><span id="plLiveText">Live</span>
+            <div class="pl-heading-actions">
+              <span class="pl-live" id="plLive" role="button" tabindex="0" aria-label="Live updates. Click to pause or resume." title="Updates every <?php echo (int)$PL_LIVE_SEC; ?> seconds. Click to pause / resume.">
+                <span class="dot" id="plDot"></span><span id="plLiveText" class="visually-hidden">Live</span>
               </span>
-              <div class="pl-range" id="plRange" role="group" aria-label="Chart range">
-                <button type="button" data-days="7">7d</button>
-                <button type="button" data-days="14" class="active">14d</button>
-                <button type="button" data-days="30">30d</button>
-                <button type="button" data-days="90">90d</button>
-              </div>
+              <label class="pl-range-select" for="plRange">
+                <i class="bi bi-calendar3" aria-hidden="true"></i>
+                <select id="plRange" aria-label="Select date range">
+                  <option value="7">Last 7 Days</option>
+                  <option value="14">Last 14 Days</option>
+                  <option value="30" selected>Last 30 Days</option>
+                  <option value="90">Last 90 Days</option>
+                </select>
+                <i class="bi bi-chevron-down" aria-hidden="true"></i>
+              </label>
             </div>
-          </div>
+          </header>
 
           <div class="alert alert-warning mt-3" id="plProblem" style="display:none"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> <span id="plProblemText"></span></div>
 
-          <!-- Today KPIs -->
-          <div class="row g-3 mt-1">
-            <div class="col-6 col-lg-3"><div class="pl-card pl-card-pad pl-kpi g">
-              <div class="d-flex justify-content-between align-items-start"><span class="lbl">Total earned today</span><span class="ico"><i class="bi bi-arrow-up-right"></i></span></div>
-              <div class="val" id="plTE" style="color:var(--pl-green)">&ndash;</div><div class="sub" id="plTEc">&nbsp;</div>
-            </div></div>
-            <div class="col-6 col-lg-3"><div class="pl-card pl-card-pad pl-kpi r">
-              <div class="d-flex justify-content-between align-items-start"><span class="lbl">Total lost today</span><span class="ico"><i class="bi bi-arrow-down-right"></i></span></div>
-              <div class="val" id="plTL" style="color:var(--pl-red)">&ndash;</div><div class="sub" id="plTLc">&nbsp;</div>
-            </div></div>
-            <div class="col-6 col-lg-3"><div class="pl-card pl-card-pad pl-kpi b">
-              <div class="d-flex justify-content-between align-items-start"><span class="lbl">Net profit today</span><span class="ico"><i class="bi bi-wallet2"></i></span></div>
-              <div class="val" id="plTN">&ndash;</div><div class="sub" id="plTNs">made minus lost</div>
-            </div></div>
-            <div class="col-6 col-lg-3"><div class="pl-card pl-card-pad pl-kpi v">
-              <div class="d-flex justify-content-between align-items-start"><span class="lbl">Transactions today</span><span class="ico"><i class="bi bi-receipt"></i></span></div>
-              <div class="val" id="plTR">&ndash;</div><div class="sub">transactions today</div>
-            </div></div>
+          <div class="row g-3 mt-2 pl-kpi-row">
+            <div class="col-md-4"><div class="pl-card pl-card-pad pl-kpi g">
+              <span class="ico"><i class="bi bi-arrow-up" aria-hidden="true"></i></span>
+              <div class="pl-kpi-copy"><span class="lbl">Total Revenue</span>
+                <div class="val" id="plTE">&ndash;</div><div class="sub" id="plTEc">Selected period</div>
+            </div></div></div>
+            <div class="col-md-4"><div class="pl-card pl-card-pad pl-kpi r">
+              <span class="ico"><i class="bi bi-arrow-down" aria-hidden="true"></i></span>
+              <div class="pl-kpi-copy"><span class="lbl">Total Expenses</span>
+                <div class="val" id="plTL">&ndash;</div><div class="sub" id="plTLc">Selected period</div>
+            </div></div></div>
+            <div class="col-md-4"><div class="pl-card pl-card-pad pl-kpi v">
+              <span class="ico"><i class="bi bi-wallet-fill" aria-hidden="true"></i></span>
+              <div class="pl-kpi-copy"><span class="lbl">Net Profit</span>
+                <div class="val" id="plTN">&ndash;</div><div class="sub" id="plTNs">Revenue minus expenses</div>
+            </div></div></div>
           </div>
 
-          <div class="row g-3 mt-1">
-            <div class="col-lg-8">
-              <div class="pl-card pl-card-pad h-100">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                  <h2 class="pl-title">Earnings vs Losses</h2>
-                  <div class="pl-legend">
-                    <span><i style="background:var(--pl-green)"></i>Earned</span>
-                    <span><i style="background:var(--pl-red)"></i>Lost</span>
-                    <button type="button" class="pl-pcttoggle on" id="plPctBtn" title="Show or hide the earned / lost % on each day">% Share</button>
-                  </div>
-                </div>
-                <div class="pl-chart" id="plChartWrap">
-                  <div id="plChart" role="img" aria-label="Live line chart of money earned and lost per day"></div>
-                  <div class="pl-tip" id="plTip"></div>
-                </div>
-                <div class="pl-sums">
-                  <div><div class="t">Earned (range)</div><div class="n" id="plSumE" style="color:var(--pl-green)"></div></div>
-                  <div><div class="t">Lost (range)</div><div class="n" id="plSumL" style="color:var(--pl-red)"></div></div>
-                  <div><div class="t">Net (range)</div><div class="n" id="plSumN"></div></div>
-                </div>
+          <section class="pl-card pl-card-pad pl-overview mt-3">
+            <div class="pl-section-heading">
+              <h2 class="pl-title"><i class="bi bi-bar-chart-fill" aria-hidden="true"></i> Profit vs Loss Overview</h2>
+              <div class="pl-legend">
+                <span><i style="background:#ff2a32"></i>Revenue</span>
+                <span><i style="background:#e8e8e8"></i>Expenses</span>
+                <button type="button" class="pl-pcttoggle on" id="plPctBtn" title="Show or hide the earned / lost percentages">%</button>
               </div>
             </div>
-            <div class="col-lg-4">
-              <div class="pl-card pl-card-pad h-100">
-                <h2 class="pl-title mb-1">Breakdown</h2>
-                <p class="text-muted small mb-0">Earned and lost in selected range</p>
-                <div class="pl-donut-layout">
-                  <div class="pl-donut" id="plDonut" role="img" aria-label="Earned versus lost breakdown">
-                    <div class="pl-donut-hole"><strong id="plDonutTotal">PKR 0</strong><small>Total activity</small></div>
-                  </div>
-                  <div class="pl-donut-legend">
-                    <div><i style="background:var(--pl-green)"></i><span>Earned</span><strong id="plDonutEarned">PKR 0</strong><small id="plDonutEarnedPct">0%</small></div>
-                    <div><i style="background:var(--pl-red)"></i><span>Lost</span><strong id="plDonutLost">PKR 0</strong><small id="plDonutLostPct">0%</small></div>
-                  </div>
-                </div>
-              </div>
+            <div class="pl-chart" id="plChartWrap">
+              <div id="plChart" role="img" aria-label="Revenue and expenses over the selected date range"></div>
+              <div class="pl-tip" id="plTip"></div>
             </div>
-          </div>
+            <div class="pl-sums">
+              <div><div class="t">Revenue (range)</div><div class="n" id="plSumE"></div></div>
+              <div><div class="t">Expenses (range)</div><div class="n" id="plSumL"></div></div>
+              <div><div class="t">Net (range)</div><div class="n" id="plSumN"></div></div>
+            </div>
+          </section>
 
-          <div class="row g-3 mt-1">
-            <div class="col-lg-8">
-              <div class="pl-card pl-card-pad h-100">
-                <h2 class="pl-title mb-2">Detailed breakdown</h2>
-                <div class="pl-scroll">
-                  <table class="pl-table">
-                    <thead><tr><th>Day</th><th class="text-end">Made</th><th class="text-end">Lost</th><th class="text-end">Net</th><th class="text-end">Success</th></tr></thead>
-                    <tbody id="plRows"></tbody>
-                  </table>
+          <section class="pl-card pl-card-pad pl-transactions mt-3">
+            <div class="pl-section-heading">
+              <h2 class="pl-title"><i class="bi bi-list-ul" aria-hidden="true"></i> Recent Transactions</h2>
+              <a class="pl-view-all" href="premium.php">View All <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            </div>
+            <div class="pl-table-wrap">
+              <table class="pl-table pl-transaction-table">
+                <thead><tr><th>Date</th><th>Type</th><th>Description</th><th class="text-end">Amount</th><th class="text-center">Status</th></tr></thead>
+                <tbody id="plTransactions"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <details class="pl-details mt-3">
+            <summary>Detailed breakdowns and status analysis</summary>
+            <div class="row g-3 mt-1">
+              <div class="col-lg-4">
+                <div class="pl-card pl-card-pad h-100">
+                  <h2 class="pl-title mb-1">Breakdown</h2>
+                  <p class="text-muted small mb-0">Revenue and expenses in selected range</p>
+                  <div class="pl-donut-layout">
+                    <div class="pl-donut" id="plDonut" role="img" aria-label="Revenue versus expenses breakdown">
+                      <div class="pl-donut-hole"><strong id="plDonutTotal">PKR 0</strong><small>Total activity</small></div>
+                    </div>
+                    <div class="pl-donut-legend">
+                      <div><i style="background:var(--pl-green)"></i><span>Revenue</span><strong id="plDonutEarned">PKR 0</strong><small id="plDonutEarnedPct">0%</small></div>
+                      <div><i style="background:var(--pl-red)"></i><span>Expenses</span><strong id="plDonutLost">PKR 0</strong><small id="plDonutLostPct">0%</small></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="col-lg-8">
+                <div class="pl-card pl-card-pad h-100">
+                  <h2 class="pl-title mb-2">Daily breakdown</h2>
+                  <div class="pl-scroll">
+                    <table class="pl-table">
+                      <thead><tr><th>Day</th><th class="text-end">Revenue</th><th class="text-end">Expenses</th><th class="text-end">Net</th><th class="text-end">Success</th></tr></thead>
+                      <tbody id="plRows"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+              <div class="col-12">
+                <div class="pl-card pl-card-pad">
+                  <h2 class="pl-title">How requests were counted</h2>
+                  <p class="text-muted small">Last <?php echo (int)$PL_DAYS; ?> days, grouped by status.</p>
+                  <div id="plStatus"></div>
+                  <p class="text-muted small mb-0 mt-2" id="plCols"></p>
                 </div>
               </div>
             </div>
-            <div class="col-lg-4">
-              <div class="pl-card pl-card-pad h-100">
-                <h2 class="pl-title">How requests were counted</h2>
-                <p class="text-muted small">Last <?php echo (int)$PL_DAYS; ?> days, grouped by status.</p>
-                <div id="plStatus"></div>
-                <p class="text-muted small mb-0 mt-2" id="plCols"></p>
-              </div>
-            </div>
-          </div>
+          </details>
         </div>
       </main>
 
       <footer class="admin-footer">
         <div class="container-fluid px-3 px-lg-4">
-          <span>  Developed by <a href="https://M.Awais.com" target="_blank" rel="noopener">Muhammad Awais</a> </span>
+          <span>  Developed by <a href="http://127.0.0.1:8000/index.php" target="_blank" rel="noopener noreferrer">Muhammad Awais</a> </span>
         </div>
       </footer>
     </div>
@@ -483,9 +597,9 @@ html body .pl .pl-bar > i{box-shadow:0 0 10px rgba(var(--nx-green-rgb),.7)}
     var DATA = <?php echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP); ?>;
     var CUR = <?php echo json_encode($PL_CURRENCY, JSON_HEX_TAG | JSON_HEX_AMP); ?>;
     var LIVE_MS = <?php echo (int)$PL_LIVE_SEC * 1000; ?>;
-    var GREEN = '#00d6a2', RED = '#ff3f70', BLUE = '#357dff';
+    var GREEN = '#ff2a32', RED = '#e8e8e8';
     var RANGE_STORAGE_KEY = 'vibestream-profit-loss-range';
-    var showPct = true, range = 14, paused = false, lastOk = Date.now(), lastSig = '';
+    var showPct = true, range = 30, paused = false, lastOk = Date.now(), lastSig = '';
     try {
       var savedRange = Number(window.localStorage.getItem(RANGE_STORAGE_KEY));
       if ([7, 14, 30, 90].indexOf(savedRange) !== -1) { range = savedRange; }
@@ -502,7 +616,7 @@ html body .pl .pl-bar > i{box-shadow:0 0 10px rgba(var(--nx-green-rgb),.7)}
     function label(d) { var p = d.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString(undefined, {month: 'short', day: 'numeric'}); }
     function longLabel(d) { var p = d.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'}); }
     function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
-    function color(n) { return n >= 0 ? GREEN : RED; }
+    function color(n) { return n >= 0 ? '#f5f5f7' : GREEN; }
 
     /* set text; flash when value changed after first paint */
     function setText(el, txt) {
@@ -528,17 +642,36 @@ html body .pl .pl-bar > i{box-shadow:0 0 10px rgba(var(--nx-green-rgb),.7)}
       el._seen = true;
     }
 
+    /* percent change vs the previous period of the same length (green = good, red = bad) */
+    function change(el, cur, prev, goodWhenUp, fallback) {
+      if (prev === null || prev === 0) { el.className = 'sub'; el.title = ''; el.textContent = fallback; return; }
+      var pct = (cur - prev) / Math.abs(prev) * 100, up = pct >= 0, good = (up === goodWhenUp);
+      el.className = 'sub pl-chg ' + (good ? 'good' : 'bad');
+      el.title = 'Compared with the previous ' + range + ' days';
+      el.innerHTML = '<i class="bi bi-arrow-' + (up ? 'up' : 'down') + '" aria-hidden="true"></i> ' + (up ? '+' : '-') + Math.abs(pct).toFixed(1) + '%';
+    }
+
     function renderToday() {
-      var t = DATA.days[DATA.days.length - 1];
-      if (!t) { return; }
-      var net = t.earned - t.lost, tot = t.earned + t.lost;
-      tween($('plTE'), t.earned, money);
-      tween($('plTL'), t.lost, money);
+      var period = DATA.days.slice(-range), earned = 0, lost = 0, earnedCount = 0, lostCount = 0;
+      period.forEach(function (d) {
+        earned += d.earned; lost += d.lost;
+        earnedCount += d.earnedCount; lostCount += d.lostCount;
+      });
+      var net = earned - lost;
+
+      var prevE = null, prevL = null, all = DATA.days;
+      if (all.length >= range * 2) {
+        prevE = 0; prevL = 0;
+        all.slice(all.length - range * 2, all.length - range).forEach(function (d) { prevE += d.earned; prevL += d.lost; });
+      }
+
+      tween($('plTE'), earned, money);
+      tween($('plTL'), lost, money);
       tween($('plTN'), net, signed);
       $('plTN').style.color = color(net);
-      tween($('plTR'), t.earnedCount + t.lostCount, function (v) { return String(Math.round(v)); });
-      setText($('plTEc'), t.earnedCount + ' payment' + (t.earnedCount === 1 ? '' : 's'));
-      setText($('plTLc'), t.lostCount + ' rejected / refunded');
+      change($('plTEc'), earned, prevE, true, earnedCount + ' completed payment' + (earnedCount === 1 ? '' : 's'));
+      change($('plTLc'), lost, prevL, false, lostCount + ' declined / refunded');
+      change($('plTNs'), net, prevE === null ? null : prevE - prevL, true, 'Revenue minus expenses');
     }
 
     /* ---------- Live chart (built once per range, then updated in place) ---------- */
@@ -554,7 +687,7 @@ html body .pl .pl-bar > i{box-shadow:0 0 10px rgba(var(--nx-green-rgb),.7)}
       var box = $('plChart'); box.innerHTML = '';
       var svg = mk('svg', {viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'xMidYMid meet'}, box);
       var defs = mk('defs', {}, svg);
-      [['plgE', '#00d6a2', '#00d6a2'], ['plgL', '#ff3f70', '#ff3f70']].forEach(function (g) {
+      [['plgE', GREEN, GREEN], ['plgL', RED, RED]].forEach(function (g) {
         var lg = mk('linearGradient', {id: g[0], x1: 0, y1: 0, x2: 0, y2: 1}, defs);
         mk('stop', {offset: '0%', 'stop-color': g[1], 'stop-opacity': .20}, lg); mk('stop', {offset: '100%', 'stop-color': g[2], 'stop-opacity': 0}, lg);
       });
@@ -573,14 +706,14 @@ html body .pl .pl-bar > i{box-shadow:0 0 10px rgba(var(--nx-green-rgb),.7)}
         }
         C.pointsE.push({x: cx, y: T + ph});
         C.pointsL.push({x: cx, y: T + ph});
-        C.earnedDots.push(mk('circle', {class: 'dotc', r: n > 45 ? 0 : 3.2, fill: 'var(--pl-card, #fff)', stroke: '#00d6a2', 'stroke-width': 2, cx: cx, cy: T + ph}, svg));
-        C.lostDots.push(mk('circle', {class: 'dotc', r: n > 45 ? 0 : 3.2, fill: 'var(--pl-card, #fff)', stroke: '#ff3f70', 'stroke-width': 2, cx: cx, cy: T + ph}, svg));
+        C.earnedDots.push(mk('circle', {class: 'dotc', r: n > 45 ? 0 : 3.2, fill: 'var(--pl-card, #fff)', stroke: GREEN, 'stroke-width': 2, cx: cx, cy: T + ph}, svg));
+        C.lostDots.push(mk('circle', {class: 'dotc', r: n > 45 ? 0 : 3.2, fill: 'var(--pl-card, #fff)', stroke: RED, 'stroke-width': 2, cx: cx, cy: T + ph}, svg));
         if (tx) { tx.setAttribute('data-index', i); }
       }
       C.areaE = mk('path', {fill: 'url(#plgE)', stroke: 'none'}, svg);
       C.areaL = mk('path', {fill: 'url(#plgL)', stroke: 'none'}, svg);
-      C.lineE = mk('path', {fill: 'none', stroke: '#00d6a2', 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, svg);
-      C.lineL = mk('path', {fill: 'none', stroke: '#ff3f70', 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, svg);
+      C.lineE = mk('path', {fill: 'none', stroke: GREEN, 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, svg);
+      C.lineL = mk('path', {fill: 'none', stroke: RED, 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, svg);
       C.earnedDots.concat(C.lostDots).forEach(function (dot) { svg.appendChild(dot); });
       C.pct = [];
       var pEvery = n <= 14 ? 1 : Math.ceil(n / 14);
@@ -608,9 +741,9 @@ html body .pl .pl-bar > i{box-shadow:0 0 10px rgba(var(--nx-green-rgb),.7)}
         var net = d.earned - d.lost, tot = d.earned + d.lost;
         var tip = $('plTip');
         tip.innerHTML = '<b>' + esc(longLabel(d.date)) + '</b>' +
-          '<div class="row2"><span><i class="sw" style="background:#00d6a2"></i>Earned</span><span>' + money(d.earned) + ' <small style="opacity:.6">(' + d.earnedCount + ')</small></span></div>' +
-          '<div class="row2"><span><i class="sw" style="background:#ff3f70"></i>Lost</span><span>' + money(d.lost) + ' <small style="opacity:.6">(' + d.lostCount + ')</small></span></div>' +
-          '<div class="row2"><span>Net</span><span style="color:' + (net >= 0 ? '#00d6a2' : '#ff547e') + '">' + signed(net) + '</span></div>' +
+          '<div class="row2"><span><i class="sw" style="background:' + GREEN + '"></i>Revenue</span><span>' + money(d.earned) + ' <small style="opacity:.6">(' + d.earnedCount + ')</small></span></div>' +
+          '<div class="row2"><span><i class="sw" style="background:' + RED + '"></i>Expenses</span><span>' + money(d.lost) + ' <small style="opacity:.6">(' + d.lostCount + ')</small></span></div>' +
+          '<div class="row2"><span>Net</span><span style="color:' + color(net) + '">' + signed(net) + '</span></div>' +
           '<div class="row2" style="opacity:.7"><span>Success</span><span>' + (tot > 0 ? Math.round(d.earned / tot * 100) + '%' : '–') + '</span></div>';
         var wrap = $('plChartWrap').getBoundingClientRect(), r = svg.getBoundingClientRect();
         var px = r.left - wrap.left + C.pointsE[i].x / W * r.width;
@@ -748,7 +881,25 @@ html body .pl .pl-bar > i{box-shadow:0 0 10px rgba(var(--nx-green-rgb),.7)}
       $('plProblemText').textContent = DATA.problem || '';
     }
 
-    function renderAll() { renderToday(); renderChart(); renderStatus(); }
+    function renderTransactions() {
+      var transactions = Array.isArray(DATA.transactions) ? DATA.transactions : [];
+      if (!transactions.length) {
+        $('plTransactions').innerHTML = '<tr><td class="pl-empty" colspan="5">No completed or declined transactions found.</td></tr>';
+        return;
+      }
+      var rows = '';
+      transactions.forEach(function (transaction) {
+        var kind = transaction.kind === 'made' ? 'revenue' : 'expense';
+        rows += '<tr><td>' + esc(transaction.date) + '</td>' +
+          '<td><span class="pl-type ' + kind + '">' + esc(transaction.type) + '</span></td>' +
+          '<td>' + esc(transaction.description) + '</td>' +
+          '<td class="text-end pl-amount ' + kind + '">' + (kind === 'revenue' ? '+' : '-') + money(Number(transaction.amount) || 0) + '</td>' +
+          '<td class="text-center"><span class="pl-status-badge ' + kind + '">' + esc(transaction.status) + '</span></td></tr>';
+      });
+      $('plTransactions').innerHTML = rows;
+    }
+
+    function renderAll() { renderToday(); renderChart(); renderStatus(); renderTransactions(); }
 
     /* ---------- Live badge ---------- */
     function badge() {
@@ -773,17 +924,14 @@ html body .pl .pl-bar > i{box-shadow:0 0 10px rgba(var(--nx-green-rgb),.7)}
       renderChart();
     });
 
-    $('plRange').addEventListener('click', function (e) {
-      var b = e.target.closest('button[data-days]');
-      if (!b) { return; }
-      range = +b.getAttribute('data-days');
+    $('plRange').addEventListener('change', function () {
+      range = Number(this.value);
       try {
         window.localStorage.setItem(RANGE_STORAGE_KEY, String(range));
       } catch (storageError) {
         console.warn('Could not save the profit and loss chart range.', storageError);
       }
-      Array.prototype.forEach.call(this.querySelectorAll('button'), function (x) { x.classList.toggle('active', x === b); });
-      renderChart();
+      renderAll();
     });
 
     /* ---------- Live polling ---------- */
@@ -799,7 +947,7 @@ html body .pl .pl-bar > i{box-shadow:0 0 10px rgba(var(--nx-green-rgb),.7)}
         .then(function (j) {
           if (!j || !j.days) { return; }
           lastOk = Date.now();
-          var sig = JSON.stringify([j.days, j.statuses, j.problem]);
+          var sig = JSON.stringify([j.days, j.statuses, j.transactions, j.problem]);
           if (sig !== lastSig) { lastSig = sig; DATA = j; renderAll(); }
           badge();
         })
@@ -809,10 +957,8 @@ html body .pl .pl-bar > i{box-shadow:0 0 10px rgba(var(--nx-green-rgb),.7)}
     window.setInterval(poll, LIVE_MS);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { poll(); } });
 
-    lastSig = JSON.stringify([DATA.days, DATA.statuses, DATA.problem]);
-    Array.prototype.forEach.call($('plRange').querySelectorAll('button[data-days]'), function (button) {
-      button.classList.toggle('active', Number(button.getAttribute('data-days')) === range);
-    });
+    lastSig = JSON.stringify([DATA.days, DATA.statuses, DATA.transactions, DATA.problem]);
+    $('plRange').value = String(range);
     renderAll();
     badge();
     poll();

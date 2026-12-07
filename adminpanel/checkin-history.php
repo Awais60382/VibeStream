@@ -188,7 +188,7 @@ $checkinUrl = vs_checkin_url();
   a{color:inherit;text-decoration:none}
   .wrap{width:min(100%,1180px);margin:0 auto;padding:32px 20px 56px}
   h1{margin:0 0 6px;font-size:clamp(28px,4vw,40px);font-weight:800;letter-spacing:-.03em}
-  h1 span{background:linear-gradient(90deg,#9b4dff,#6a4bff);-webkit-background-clip:text;background-clip:text;color:transparent}
+  h1 span{background:none;-webkit-text-fill-color:#ff343c;color:#ff343c}
   .back{color:#8f7bff;font-weight:600}
   .card{border:1px solid var(--line);border-radius:22px;background:linear-gradient(160deg,rgba(18,22,46,.92),rgba(10,13,30,.94));padding:22px 26px;box-shadow:0 20px 60px rgba(0,0,0,.35);margin-top:20px}
   form.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
@@ -238,6 +238,35 @@ $checkinUrl = vs_checkin_url();
   .pager a,.pager span{padding:8px 14px;border-radius:10px;border:1px solid var(--line)}
   .pager a{color:#c9bbff;background:rgba(139,111,255,.1)}
   .pager span.off{color:#5d6288}
+
+  /* VibeStream black/red theme */
+  :root{--bg:#090909;--line:rgba(255,42,50,.28)!important;--txt:#f7f2f2;--mut:#bfb0b0;--free:#22e08a;--busy:#ffb020;--mod:#ff6268;--break:#d99a9d}
+  body{background:
+    radial-gradient(ellipse 60% 40% at 0% 0%,rgba(255,26,26,.12),transparent 60%),
+    radial-gradient(ellipse 50% 40% at 100% 100%,rgba(140,10,16,.10),transparent 60%),#090909}
+  h1 span{background:none!important;-webkit-text-fill-color:#ff343c!important;color:#ff343c!important}
+  .back{color:#ff6268}
+  .card{background:linear-gradient(160deg,rgba(22,10,10,.96),rgba(8,6,6,.98));border-color:rgba(255,42,50,.28);box-shadow:0 20px 60px rgba(0,0,0,.48)}
+  .f input,.f select,form.archive select{border-color:rgba(255,42,50,.30);background:rgba(20,8,8,.88);color:#fff;color-scheme:dark}
+  .f input:focus,.f select:focus,form.archive select:focus{border-color:#ff343c;box-shadow:0 0 0 3px rgba(255,52,60,.16)}
+  .f select option,form.archive select option{background:#100707}
+  .btn{background:linear-gradient(90deg,#e51a23,#9d0911);box-shadow:0 8px 22px rgba(190,10,18,.24)}
+  .btn.ghost,.pager a{background:rgba(255,52,60,.10);color:#ff6268;border-color:rgba(255,42,50,.30)}
+  th{color:#bfb0b0;border-bottom-color:rgba(255,42,50,.25)}
+  td{border-bottom-color:rgba(255,42,50,.14)}
+  td.when,td.note,form.archive{color:#d8cccc}
+  td.ua,.mut,.meta,.sub{color:#bfb0b0}
+  .pill-mod{color:#ff6268;background:rgba(255,98,104,.14)}
+  .pill-away{color:#ff8b90;background:rgba(216,58,66,.16)}
+  .pill-break{color:#e5b0b2;background:rgba(217,154,157,.12)}
+  .pill-offline{color:#aaa0a0;background:rgba(170,160,160,.12)}
+  .flash{border-color:rgba(255,42,50,.35);background:rgba(255,52,60,.10);color:#d8cccc}
+  .warnbox{border-color:rgba(255,42,50,.40);background:rgba(180,45,45,.16);color:#ffaaa3}
+  .badge{background:rgba(255,176,32,.16)}
+  .bar{background:rgba(255,42,50,.12)}
+  .bar b{background:linear-gradient(90deg,#ff343c,#9d0911)}
+  .empty{color:#bfb0b0}
+  .pager span.off{color:#766565}
 </style>
 </head>
 <body>
